@@ -153,7 +153,7 @@ describe('Keyword Documentation', () => {
     describe('Coverage of unit operations', () => {
         test('should have documentation for common unit operations', () => {
             const ops = ['FLASH', 'COLUMN', 'HX', 'HCURVE', 'COMPRESSOR', 'PUMP', 
-                         'MIXER', 'SPLITTER', 'VALVE', 'REACTOR'];
+                         'MIXER', 'SPLITTER', 'VALVE', 'REACTOR', 'EQUIREACTOR'];
             
             ops.forEach(op => {
                 const doc = getKeywordDoc(op);

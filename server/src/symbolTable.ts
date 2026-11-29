@@ -6,7 +6,7 @@
 import {
     ProgramNode, SectionNode, StatementNode, UnitOperationNode,
     ComponentDataNode, StreamDataNode, StreamReferenceNode,
-    IdentifierNode, ComponentNode
+    IdentifierNode, ComponentNode, ParameterNode
 } from './ast';
 
 /**
@@ -46,6 +46,9 @@ export interface Symbol {
         rateUnit?: string;
         phase?: string; // 'vapor', 'liquid', 'mixed'
         description?: string; // From NAME statements
+        // Stream composition: component index → value, as last written
+        composition?: Array<{ index: number; value: number }>;
+        compositionBasis?: string; // 'M', 'WT', 'V', 'L'
         // Component properties
         formula?: string;
         type?: string; // 'Hydrocarbon', 'Inorganic Gas', etc.
@@ -58,20 +61,103 @@ export interface Symbol {
  */
 export class SymbolTable {
     private symbols: Map<string, Symbol> = new Map();
+    private streamSymbols: Map<string, Symbol> = new Map();
+    private unitSymbols: Map<string, Symbol> = new Map();
 
     /**
      * Build symbol table from AST
      */
     public build(ast: ProgramNode, documentText?: string): void {
         this.symbols.clear();
+        this.streamSymbols.clear();
+        this.unitSymbols.clear();
         this.documentText = documentText || '';
 
         for (const section of ast.sections) {
             this.processSection(section);
         }
+
+        this.processNameDescriptions();
     }
 
     private documentText: string = '';
+
+    /**
+     * Parse stream documentation from NAME sections.
+     * NAME entries use a comma-separated layout, for example:
+     * NAME CLPL       ,HC LIQUID   ,FROM        ,CLPS        /*
+     * SOVD            ,STRIPPER    ,OVERHEAD    ,            /*
+     */
+    private processNameDescriptions(): void {
+        if (!this.documentText) return;
+
+        const lines = this.documentText.split(/\r?\n/);
+        let sectionMode: 'other' | 'component' | 'stream' = 'other';
+        let inStreamNameSection = false;
+
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            const trimmed = line.trim();
+
+            if (/^COMPONENT\s+DATA\b/i.test(trimmed)) {
+                sectionMode = 'component';
+                inStreamNameSection = false;
+                continue;
+            }
+            if (/^(STREAM\s+DATA|THERMODYNAMIC\s+DATA|UNIT\s+OPERATIONS)\b/i.test(trimmed)) {
+                sectionMode = /^STREAM\s+DATA\b/i.test(trimmed) ? 'stream' : 'other';
+                inStreamNameSection = false;
+                continue;
+            }
+
+            if (/^\s*NAME\b/i.test(line)) {
+                inStreamNameSection = sectionMode !== 'component';
+                if (!inStreamNameSection) continue;
+
+                const directMatch = line.match(/^\s*NAME\s+([A-Z][A-Z0-9_-]*)\s*,(.*)$/i);
+                if (directMatch) {
+                    this.addNameStream(directMatch[1], directMatch[2], i + 1);
+                }
+                continue;
+            }
+
+            if (!inStreamNameSection) continue;
+
+            // Blank and comment-only lines do not end the NAME block.
+            if (!trimmed || /^(\$|%|\/\*)/.test(trimmed)) continue;
+
+            const continuationMatch = line.match(/^\s*([A-Z][A-Z0-9_-]*)\s*,(.*)$/i);
+            if (continuationMatch) {
+                this.addNameStream(continuationMatch[1], continuationMatch[2], i + 1);
+                continue;
+            }
+
+            // Any other statement ends the NAME block. Without this, later
+            // comma-separated lists (e.g. `FORMAT IDNO=GEN, TITLE=..., LINE,
+            // TC, CPRATIO`) would be registered as stream names.
+            inStreamNameSection = false;
+        }
+    }
+
+    private addNameStream(name: string, remainder: string, line: number): void {
+        const fields = remainder
+            .replace(/\/\*.*$/, '')
+            .replace(/\$.*$/, '')
+            .split(',')
+            .map(field => field.trim())
+            .filter(Boolean);
+
+        const description = fields.join(' ');
+        this.addStream(name, line, 'definition', undefined);
+
+        const symbol = this.streamSymbols.get(name.toUpperCase());
+        if (symbol) {
+            symbol.metadata = {
+                ...(symbol.metadata || {}),
+                ...(description ? { description } : {})
+            };
+        }
+    }
 
     /**
      * Process a section node
@@ -125,6 +211,16 @@ export class SymbolTable {
                         'definition',
                         lineText
                     );
+                    
+                    // Extract properties from parsed parameters
+                    const props = this.extractPropertiesFromParameters(streamStmt.parameters);
+                    
+                    // Update symbol with extracted properties
+                    const upperName = streamStmt.streamName.name.toUpperCase();
+                    const symbol = this.streamSymbols.get(upperName);
+                    if (symbol && symbol.metadata) {
+                        Object.assign(symbol.metadata, props);
+                    }
                 }
             }
         }
@@ -143,6 +239,7 @@ export class SymbolTable {
      * Process UNIT OPERATIONS section
      */
     private processUnitOperations(section: SectionNode): void {
+        const streamSelectors = new Set(['M', 'V', 'L', 'W']);
         for (const stmt of section.statements) {
             if (stmt.type === 'UnitOperation') {
                 const unitStmt = stmt as UnitOperationNode;
@@ -158,6 +255,9 @@ export class SymbolTable {
                 
                 // Add stream references (feeds)
                 for (const feed of unitStmt.feedStreams) {
+                    if (streamSelectors.has(feed.streamName.name.toUpperCase())) {
+                        continue;
+                    }
                     this.addStreamReference(
                         feed.streamName.name,
                         feed.startLine,
@@ -167,6 +267,9 @@ export class SymbolTable {
                 
                 // Add stream references (products)
                 for (const prod of unitStmt.productStreams) {
+                    if (streamSelectors.has(prod.streamName.name.toUpperCase())) {
+                        continue;
+                    }
                     this.addStreamReference(
                         prod.streamName.name,
                         prod.startLine,
@@ -175,6 +278,17 @@ export class SymbolTable {
                 }
             }
         }
+    }
+
+    /**
+     * Get 1-based column of `word` on `line` (1-based) in the document text.
+     * Returns undefined if the text is not available.
+     */
+    private findColumn(line1: number, word: string): number | undefined {
+        const lineText = this.getLineText(line1);
+        if (!lineText) return undefined;
+        const col = lineText.toUpperCase().indexOf(word.toUpperCase());
+        return col >= 0 ? col + 1 : undefined; // 1-based
     }
 
     /**
@@ -188,10 +302,10 @@ export class SymbolTable {
             this.symbols.set(name, {
                 name,
                 kind: SymbolKind.COMPONENT,
-                definedAt: { line: comp.startLine },
+                definedAt: { line: comp.startLine, column: this.findColumn(comp.startLine, name) },
                 references: [],
                 metadata: {
-                    libid: comp.libid?.value,
+                    libid: comp.libid ? comp.libid.value : undefined,
                     componentName: comp.identifier,
                     ...details
                 }
@@ -250,19 +364,23 @@ export class SymbolTable {
      */
     private addStream(name: string, line: number, context: string, lineText?: string): void {
         const upperName = name.toUpperCase();
-        
-        if (!this.symbols.has(upperName)) {
-            this.symbols.set(upperName, {
+
+        if (!this.streamSymbols.has(upperName)) {
+            const stream: Symbol = {
                 name: upperName,
                 kind: SymbolKind.STREAM,
-                definedAt: { line },
-                references: [{ line, context }],
+                definedAt: { line, column: this.findColumn(line, upperName) },
+                references: [{ line, column: this.findColumn(line, upperName), context }],
                 metadata: this.extractStreamProperties(lineText || '')
-            });
+            };
+            this.streamSymbols.set(upperName, stream);
+            if (!this.symbols.has(upperName)) {
+                this.symbols.set(upperName, stream);
+            }
         } else {
-            const symbol = this.symbols.get(upperName)!;
+            const symbol = this.streamSymbols.get(upperName)!;
             if (symbol.kind === SymbolKind.STREAM) {
-                symbol.references.push({ line, context });
+                symbol.references.push({ line, column: this.findColumn(line, upperName), context });
                 // Merge properties if this is a definition
                 if (context === 'definition' && lineText) {
                     const props = this.extractStreamProperties(lineText);
@@ -303,22 +421,124 @@ export class SymbolTable {
     }
 
     /**
+     * Extract stream properties from parsed parameters
+     */
+    private extractPropertiesFromParameters(parameters: any[]): Record<string, any> {
+        const props: Record<string, any> = {};
+
+        if (!parameters || parameters.length === 0) {
+            return props;
+        }
+
+        for (const param of parameters) {
+            if (!param.name) continue;
+
+            const paramName = param.name && param.name.name ? param.name.name.toUpperCase() : (typeof param.name === 'string' ? param.name.toUpperCase() : '');
+            const value = this.numericValue(param.value);
+
+            // Map PRO/II parameter names to symbol metadata fields
+            if (paramName === 'TEMP' || paramName === 'TEMPERATURE') {
+                if (value !== undefined) props.temp = value;
+            } else if (paramName === 'PRES' || paramName === 'PRESSURE') {
+                if (value !== undefined) props.pres = value;
+            } else if (paramName === 'RATE') {
+                if (value !== undefined) {
+                    props.rate = value;
+                    // `RATE(W,TM/D)` — the qualifier carries the basis and units.
+                    if (param.qualifier) {
+                        const parts = String(param.qualifier).split(',');
+                        props.rateUnit = parts.length > 1 ? parts[1] : parts[0];
+                    }
+                }
+            } else if (paramName === 'PHASE') {
+                props.phase = param.value && param.value.value ? param.value.value : param.value;
+            } else if (paramName === 'COMP') {
+                // `COMP(M)= 1, 0.5 / 2, 0.3` — index/value pairs, `/`-separated.
+                const pairs = this.compositionPairs(param.value);
+                if (pairs.length > 0) {
+                    props.composition = pairs;
+                    if (param.qualifier) props.compositionBasis = String(param.qualifier).split(',')[0];
+                }
+            }
+        }
+
+        return props;
+    }
+
+    /**
+     * Turn a parsed composition list into index/value pairs.
+     *
+     * The manual (p. 525) writes composition as `index, value / index, value`,
+     * optionally ending in a flag such as `NORMALIZE`. A trailing odd value or
+     * a non-numeric flag is ignored rather than producing a bogus pair.
+     */
+    private compositionPairs(value: any): Array<{ index: number; value: number }> {
+        if (!value || !Array.isArray(value.values)) return [];
+
+        const numbers: number[] = [];
+        for (const item of value.values) {
+            if (item && item.type === 'Number') {
+                const n = typeof item.value === 'number' ? item.value : parseFloat(item.value);
+                if (!Number.isNaN(n)) numbers.push(n);
+            } else if (item && item.type === 'Identifier') {
+                // A flag such as `NORMALIZE` ends the numeric pairs.
+                break;
+            }
+        }
+
+        const pairs: Array<{ index: number; value: number }> = [];
+        for (let i = 0; i + 1 < numbers.length; i += 2) {
+            pairs.push({ index: numbers[i], value: numbers[i + 1] });
+        }
+        return pairs;
+    }
+
+    /**
+     * Numeric value of a parameter, whether it was parsed as a bare number or
+     * as a single-element list.
+     *
+     * `TEMP=55` and `TEMP=55, PRES=16.5` both yield 55.
+     */
+    private numericValue(value: any): number | undefined {
+        if (!value) return undefined;
+
+        if (value.type === 'Number') {
+            return typeof value.value === 'number' ? value.value : parseFloat(value.value);
+        }
+
+        if (value.type === 'List' && Array.isArray(value.values) && value.values.length > 0) {
+            const first = value.values[0];
+            if (first && first.type === 'Number') {
+                return typeof first.value === 'number' ? first.value : parseFloat(first.value);
+            }
+        }
+
+        if (typeof value.value === 'number') return value.value;
+
+        return undefined;
+    }
+
+    /**
      * Add a stream reference
      */
     private addStreamReference(name: string, line: number, context: string): void {
         const upperName = name.toUpperCase();
-        
-        if (!this.symbols.has(upperName)) {
+
+        if (!this.streamSymbols.has(upperName)) {
             // Stream used but not defined (yet)
-            this.symbols.set(upperName, {
+            const stream: Symbol = {
                 name: upperName,
                 kind: SymbolKind.STREAM,
-                definedAt: { line }, // First reference location
-                references: [{ line, context }]
-            });
+                definedAt: { line, column: this.findColumn(line, upperName) },
+                references: [{ line, column: this.findColumn(line, upperName), context }]
+            };
+            this.streamSymbols.set(upperName, stream);
+            if (!this.symbols.has(upperName)) {
+                this.symbols.set(upperName, stream);
+            }
         } else {
-            const symbol = this.symbols.get(upperName)!;
-            symbol.references.push({ line, context });
+            const symbol = this.streamSymbols.get(upperName)!;
+            symbol.references.push({ line, column: this.findColumn(line, upperName), context });
         }
     }
 
@@ -327,15 +547,19 @@ export class SymbolTable {
      */
     private addUnit(name: string, line: number, unitType: string): void {
         const upperName = name.toUpperCase();
-        
-        if (!this.symbols.has(upperName)) {
-            this.symbols.set(upperName, {
+
+        if (!this.unitSymbols.has(upperName)) {
+            const unit: Symbol = {
                 name: upperName,
                 kind: SymbolKind.UNIT,
-                definedAt: { line },
-                references: [{ line, context: 'definition' }],
+                definedAt: { line, column: this.findColumn(line, upperName) },
+                references: [{ line, column: this.findColumn(line, upperName), context: 'definition' }],
                 metadata: { unitType }
-            });
+            };
+            this.unitSymbols.set(upperName, unit);
+            if (!this.symbols.has(upperName)) {
+                this.symbols.set(upperName, unit);
+            }
         }
     }
 
@@ -346,10 +570,24 @@ export class SymbolTable {
         return this.symbols.get(name.toUpperCase());
     }
 
+    public getStream(name: string): Symbol | undefined {
+        return this.streamSymbols.get(name.toUpperCase());
+    }
+
+    public getUnit(name: string): Symbol | undefined {
+        return this.unitSymbols.get(name.toUpperCase());
+    }
+
     /**
      * Get all symbols of a specific kind
      */
     public getSymbolsByKind(kind: SymbolKind): Symbol[] {
+        if (kind === SymbolKind.STREAM) {
+            return Array.from(this.streamSymbols.values());
+        }
+        if (kind === SymbolKind.UNIT) {
+            return Array.from(this.unitSymbols.values());
+        }
         return Array.from(this.symbols.values()).filter(s => s.kind === kind);
     }
 
@@ -357,21 +595,37 @@ export class SymbolTable {
      * Get all symbols
      */
     public getAllSymbols(): Symbol[] {
-        return Array.from(this.symbols.values());
+        const merged = new Map<string, Symbol>();
+        for (const symbol of this.symbols.values()) {
+            merged.set(`${symbol.kind}:${symbol.name}`, symbol);
+        }
+        for (const symbol of this.streamSymbols.values()) {
+            merged.set(`${SymbolKind.STREAM}:${symbol.name}`, symbol);
+        }
+        for (const symbol of this.unitSymbols.values()) {
+            merged.set(`${SymbolKind.UNIT}:${symbol.name}`, symbol);
+        }
+        for (const symbol of Array.from(this.symbols.values()).filter(s => s.kind === SymbolKind.COMPONENT)) {
+            merged.set(`${SymbolKind.COMPONENT}:${symbol.name}`, symbol);
+        }
+        return Array.from(merged.values());
     }
 
     /**
      * Check if a symbol is defined
      */
     public isDefined(name: string): boolean {
-        return this.symbols.has(name.toUpperCase());
+        const upperName = name.toUpperCase();
+        return this.symbols.has(upperName) ||
+            this.streamSymbols.has(upperName) ||
+            this.unitSymbols.has(upperName);
     }
 
     /**
      * Get symbols with references but no proper definition
      */
     public getUndefinedSymbols(): Symbol[] {
-        return Array.from(this.symbols.values()).filter(symbol => {
+        return Array.from(this.streamSymbols.values()).filter(symbol => {
             // Stream or unit used but never properly defined
             if (symbol.kind === SymbolKind.STREAM) {
                 // Check if stream is defined in STREAM DATA
@@ -387,6 +641,35 @@ export class SymbolTable {
      */
     public clear(): void {
         this.symbols.clear();
+        this.streamSymbols.clear();
+        this.unitSymbols.clear();
+    }
+
+    /**
+     * Get all streams as a map
+     */
+    public getStreams(): Map<string, Symbol> {
+        return new Map(this.streamSymbols);
+    }
+
+    /**
+     * Get all units as a map
+     */
+    public getUnits(): Map<string, Symbol> {
+        return new Map(this.unitSymbols);
+    }
+
+    /**
+     * Get all components as a map
+     */
+    public getComponents(): Map<string, Symbol> {
+        const components = new Map<string, Symbol>();
+        for (const [name, symbol] of this.symbols) {
+            if (symbol.kind === SymbolKind.COMPONENT) {
+                components.set(name, symbol);
+            }
+        }
+        return components;
     }
 
     /**

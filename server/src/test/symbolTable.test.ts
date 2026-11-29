@@ -53,6 +53,29 @@ NAME METHANE, ETHANE, PROPANE
     });
     
     describe('Stream Data Processing', () => {
+        it('extracts stream descriptions from NAME sections', () => {
+            const code = `STREAM DATA
+NAME CLPL       ,HC LIQUID   ,FROM        ,CLPS        /*
+     SOVD       ,STRIPPER    ,OVERHEAD    ,            /*
+`;
+            const lexer = new Lexer(code);
+            const tokens = lexer.tokenize();
+            const parser = new Parser(tokens);
+            const ast = parser.parse();
+
+            const symbolTable = new SymbolTable();
+            symbolTable.build(ast, code);
+
+            const clpl = symbolTable.getSymbol('CLPL');
+            expect(clpl).toBeDefined();
+            expect(clpl?.kind).toBe(SymbolKind.STREAM);
+            expect(clpl?.metadata?.description).toBe('HC LIQUID FROM CLPS');
+
+            const sovd = symbolTable.getSymbol('SOVD');
+            expect(sovd).toBeDefined();
+            expect(sovd?.metadata?.description).toBe('STRIPPER OVERHEAD');
+        });
+
         it('extracts streams from PROP DATA', () => {
             const code = `
 STREAM DATA
@@ -92,6 +115,84 @@ COMP DATA=PRODUCT, RATE(WT)=20/30/50
     });
     
     describe('Unit Operations Processing', () => {
+        it('does not treat product selector M as a stream', () => {
+            const code = `
+UNIT OPERATIONS
+FLASH UID=F100
+PROD M=MRXP
+`;
+            const lexer = new Lexer(code);
+            const tokens = lexer.tokenize();
+            const parser = new Parser(tokens);
+            const ast = parser.parse();
+
+            const symbolTable = new SymbolTable();
+            symbolTable.build(ast, code);
+
+            expect(symbolTable.getStream('M')).toBeUndefined();
+            expect(symbolTable.getStream('MRXP')).toBeDefined();
+        });
+
+        it('does not treat V or L selectors as streams', () => {
+            const code = `
+UNIT OPERATIONS
+FLASH UID=F101
+PRODUCT V=TGAS, L=LIQ1
+`;
+            const lexer = new Lexer(code);
+            const ast = new Parser(lexer.tokenize()).parse();
+            const symbolTable = new SymbolTable();
+            symbolTable.build(ast, code);
+
+            expect(symbolTable.getStream('V')).toBeUndefined();
+            expect(symbolTable.getStream('L')).toBeUndefined();
+            expect(symbolTable.getStream('TGAS')).toBeDefined();
+            expect(symbolTable.getStream('LIQ1')).toBeDefined();
+        });
+
+        it('recognizes streams declared only in NAME sections', () => {
+            const code = `STREAM DATA
+NAME R1OU       ,HDS REACTOR ,OUTLET      ,            /*
+     R2IN       ,FEED        ,TO SECOND   ,REACTOR BED /*
+
+UNIT OPERATIONS
+FLASH UID=R2IN
+FEED R1OU
+PRODUCT M=R2IN
+`;
+            const lexer = new Lexer(code);
+            const ast = new Parser(lexer.tokenize()).parse();
+            const symbolTable = new SymbolTable();
+            symbolTable.build(ast, code);
+
+            expect(symbolTable.getStream('R2IN')?.metadata?.description).toBe(
+                'FEED TO SECOND REACTOR BED'
+            );
+            expect(symbolTable.getStream('R2IN')?.references.length).toBeGreaterThan(0);
+        });
+
+        it('keeps a unit UID and stream name with the same identifier', () => {
+            const code = `STREAM DATA
+NAME HPMO       ,WASH WATER  ,HP MIXER    ,OUTLET      /*
+
+UNIT OPERATIONS
+MIXER UID=HPMO
+FEED HHPV, HPWW
+PROD M=HPMO
+`;
+            const lexer = new Lexer(code);
+            const ast = new Parser(lexer.tokenize()).parse();
+            const symbolTable = new SymbolTable();
+            symbolTable.build(ast, code);
+
+            expect(symbolTable.getUnit('HPMO')?.metadata?.unitType).toBe('MIXER');
+            expect(symbolTable.getStream('HPMO')?.metadata?.description).toBe(
+                'WASH WATER HP MIXER OUTLET'
+            );
+            expect(symbolTable.getSymbolsByKind(SymbolKind.UNIT).filter(s => s.name === 'HPMO')).toHaveLength(1);
+            expect(symbolTable.getSymbolsByKind(SymbolKind.STREAM).filter(s => s.name === 'HPMO')).toHaveLength(1);
+        });
+
         it('extracts unit operations with UIDs', () => {
             const code = `
 UNIT OPERATIONS

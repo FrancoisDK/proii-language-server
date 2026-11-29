@@ -116,6 +116,15 @@ export function getUnitOperationSnippets(): CompletionItem[] {
             insertText: 'REACTOR UID=${1:R-101}\n\tTYPE=${2:CONVERSION}\n\tFEED=${3:REACTANTS}\n\tPROD=${4:PRODUCTS}\n\tTEMP=${5:350}, PRES=${6:100}',
             insertTextFormat: InsertTextFormat.Snippet,
             sortText: '0_REACTOR'
+        },
+        {
+            label: 'EQUIREACTOR',
+            kind: CompletionItemKind.Snippet,
+            detail: 'Equilibrium reactor template',
+            documentation: 'Equilibrium reactor (alias of EQUREACTOR/RXEQUIL)',
+            insertText: 'EQUIREACTOR UID=${1:RX1}\n\tFEED=${2:FEED1}\n\tPRODUCT V=${3:VAPOR}\n\tOPERATION PHASE=${4:V}, TEMPERATURE=${5:1530}, ISOTHERMAL\n\tRXCALC MODEL=${6:STOIC}\n\tREACTION ${7:1}\n\tAPPROACH DT=${8:50}',
+            insertTextFormat: InsertTextFormat.Snippet,
+            sortText: '0_EQUIREACTOR'
         }
     ];
 }
@@ -289,7 +298,7 @@ export function getContextAwareCompletions(lineText: string, position: number): 
     
     // After parameter=
     if (beforeCursor.match(/[A-Z]+\s*=\s*$/)) {
-        // After FEED=, PROD=, etc. - could suggest stream names (future: from symbol table)
+        // Stream names are supplied by the caller via getStreamNameCompletions().
         return [];
     }
     
@@ -300,4 +309,49 @@ export function getContextAwareCompletions(lineText: string, position: number): 
     
     // Default: all completions
     return [];
+}
+
+/**
+ * True when the cursor sits where a stream name is expected:
+ *   FEED <cursor>            FEED A, <cursor>
+ *   PROD <cursor>            PRODUCT M=<cursor>
+ *   STRM=<cursor>            REFS=<cursor>
+ */
+export function isStreamNameContext(lineText: string, position: number): boolean {
+    const before = lineText.substring(0, position).toUpperCase();
+
+    // Strip a trailing comment so `FEED A, $ note` still counts.
+    const code = before.replace(/\$.*$|%.*$|\/\*.*$/, '');
+
+    // `STRM=` / `REFS=` anywhere on the line.
+    if (/\b(STRM|REFS)\s*=\s*[A-Z0-9_-]*$/.test(code)) return true;
+
+    // FEED / PROD / PRODUCT lists, optionally with a phase selector.
+    if (/\b(FEED|PROD|PRODUCT)\s+(?:[MVLWS]\s*=\s*)?[A-Z0-9_-]*$/.test(code)) return true;
+
+    // Continuation of a list: `FEED A, B, <cursor>`
+    if (/,\s*[A-Z0-9_-]*$/.test(code) && /\b(FEED|PROD|PRODUCT)\b/.test(code)) return true;
+
+    return false;
+}
+
+/**
+ * Build completion items for every stream defined in the document.
+ */
+export function getStreamNameCompletions(
+    streamNames: string[],
+    alreadyUsed: string[] = []
+): CompletionItem[] {
+    const used = new Set(alreadyUsed.map(n => n.toUpperCase()));
+
+    return streamNames
+        .filter(name => !used.has(name.toUpperCase()))
+        .sort((a, b) => a.localeCompare(b))
+        .map(name => ({
+            label: name,
+            kind: CompletionItemKind.Variable,
+            detail: 'Stream',
+            insertText: name,
+            sortText: `0_${name}`
+        }));
 }

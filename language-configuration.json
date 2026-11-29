@@ -3,17 +3,29 @@
         "lineComment": "$"
     },
     "brackets": [
-        ["(", ")"]
+        ["(", ")"],
+        ["{", "}"],
+        ["[", "]"]
     ],
     "autoClosingPairs": [
         { "open": "(", "close": ")" },
         { "open": "\"", "close": "\"" },
-        { "open": "'", "close": "'" }
+        { "open": "'", "close": "'" },
+        { "open": "{", "close": "}" },
+        { "open": "[", "close": "]" }
     ],
     "surroundingPairs": [
         ["(", ")"],
         ["\"", "\""],
-        ["'", "'"]
+        ["'", "'"],
+        ["{", "}"],
+        ["[", "]"]
     ],
+    "folding": {
+        "markers": {
+            "start": "^\\s*(UNIT OPERATIONS|COMPONENT DATA|STREAM DATA|THERMODYNAMIC DATA|PROCEDURE|CALCULATOR)",
+            "end": "^\\s*END"
+        }
+    },
     "wordPattern": "[A-Za-z0-9_-]+"
 }

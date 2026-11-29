@@ -37,6 +37,7 @@ describe('Symbol Hover Provider', () => {
             };
 
             // Mock the symbol table
+            (symbolTable as any).streamSymbols = new Map([['FEED1', symbol]]);
             (symbolTable as any).symbols = new Map([['FEED1', symbol]]);
 
             const hover = createStreamHover(symbolTable, 'FEED1');
@@ -45,7 +46,7 @@ describe('Symbol Hover Provider', () => {
             expect(hover?.contents).toBeDefined();
             
             const content = (hover?.contents as any).value;
-            expect(content).toContain('🌊 Stream: FEED1');
+            expect(content).toContain('ℹ️ Stream: FEED1');
             expect(content).toContain('Temperature');
             expect(content).toContain('100');
             expect(content).toContain('Pressure');
@@ -63,20 +64,21 @@ describe('Symbol Hover Provider', () => {
                 metadata: {}
             };
 
+            (symbolTable as any).streamSymbols = new Map([['VAPOR', symbol]]);
             (symbolTable as any).symbols = new Map([['VAPOR', symbol]]);
 
             const hover = createStreamHover(symbolTable, 'VAPOR');
 
             expect(hover).toBeDefined();
             const content = (hover?.contents as any).value;
-            expect(content).toContain('🌊 Stream: VAPOR');
+            expect(content).toContain('ℹ️ Stream: VAPOR');
             expect(content).toContain('line 15');
         });
 
         test('should show usage statistics', () => {
             const symbol = {
-                name: 'FEED1',
                 kind: SymbolKind.STREAM,
+                name: 'FEED1',
                 definedAt: { line: 10 },
                 references: [
                     { line: 10, context: 'definition' },
@@ -87,6 +89,7 @@ describe('Symbol Hover Provider', () => {
                 metadata: {}
             };
 
+            (symbolTable as any).streamSymbols = new Map([['FEED1', symbol]]);
             (symbolTable as any).symbols = new Map([['FEED1', symbol]]);
 
             const hover = createStreamHover(symbolTable, 'FEED1');
@@ -100,6 +103,50 @@ describe('Symbol Hover Provider', () => {
         test('should return null for non-existent stream', () => {
             const hover = createStreamHover(symbolTable, 'NONEXISTENT');
             expect(hover).toBeNull();
+        });
+
+        test('should summarise a specified composition', () => {
+            const symbol = {
+                name: 'RGCI',
+                kind: SymbolKind.STREAM,
+                definedAt: { line: 120 },
+                references: [{ line: 120, context: 'definition' }],
+                metadata: {
+                    temp: 56.7,
+                    pres: 44,
+                    compositionBasis: 'M',
+                    composition: [
+                        { index: 1, value: 0.059 },
+                        { index: 2, value: 13.2 }
+                    ]
+                }
+            };
+
+            (symbolTable as any).streamSymbols = new Map([['RGCI', symbol]]);
+            (symbolTable as any).symbols = new Map([['RGCI', symbol]]);
+
+            const content = (createStreamHover(symbolTable, 'RGCI')?.contents as any).value;
+            expect(content).toContain('2 specified');
+            expect(content).toContain('(M)');
+            expect(content).toContain('13.2');
+        });
+
+        test('should truncate a long composition', () => {
+            const composition = Array.from({ length: 30 }, (_, i) => ({ index: i + 1, value: i }));
+            const symbol = {
+                name: 'BIG',
+                kind: SymbolKind.STREAM,
+                definedAt: { line: 1 },
+                references: [{ line: 1, context: 'definition' }],
+                metadata: { composition }
+            };
+
+            (symbolTable as any).streamSymbols = new Map([['BIG', symbol]]);
+            (symbolTable as any).symbols = new Map([['BIG', symbol]]);
+
+            const content = (createStreamHover(symbolTable, 'BIG')?.contents as any).value;
+            expect(content).toContain('30 specified');
+            expect(content).toContain('18 more');
         });
     });
 
@@ -181,6 +228,7 @@ describe('Symbol Hover Provider', () => {
                 }
             };
 
+            (symbolTable as any).unitSymbols = new Map([['F-100', symbol]]);
             (symbolTable as any).symbols = new Map([['F-100', symbol]]);
 
             const hover = createUnitOperationHover(symbolTable, 'F-100');
@@ -204,13 +252,14 @@ describe('Symbol Hover Provider', () => {
                 metadata: { temp: 100 }
             };
 
+            (symbolTable as any).streamSymbols = new Map([['FEED1', symbol]]);
             (symbolTable as any).symbols = new Map([['FEED1', symbol]]);
 
             const hover = provideHover(symbolTable, 'FEED1');
 
             expect(hover).toBeDefined();
             const content = (hover?.contents as any).value;
-            expect(content).toContain('🌊 Stream: FEED1');
+            expect(content).toContain('ℹ️ Stream: FEED1');
         });
 
         test('should delegate to component hover', () => {
@@ -240,6 +289,7 @@ describe('Symbol Hover Provider', () => {
                 metadata: { unitType: 'FLASH' }
             };
 
+            (symbolTable as any).unitSymbols = new Map([['F-100', symbol]]);
             (symbolTable as any).symbols = new Map([['F-100', symbol]]);
 
             const hover = provideHover(symbolTable, 'F-100');

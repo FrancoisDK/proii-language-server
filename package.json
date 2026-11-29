@@ -2,10 +2,11 @@
   "name": "proii-language-server",
   "displayName": "PRO/II Language Server",
   "description": "Language Server Protocol implementation for PRO/II process simulation files with intelligent features",
-  "version": "2.0.0-alpha.1",
+  "version": "1.0.4",
   "publisher": "francois-de-klerk",
   "author": "Francois de Klerk",
   "license": "MIT",
+  "icon": "proii.png",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/FrancoisDK/proii-language-server.git"
@@ -35,8 +36,17 @@
     "languages": [
       {
         "id": "proii",
-        "aliases": ["PRO/II", "proii"],
-        "extensions": [".inp", ".out", ".sdf", ".p2i"],
+        "aliases": [
+          "PRO/II",
+          "proii"
+        ],
+        "extensions": [
+          ".inp",
+          ".std",
+          ".out",
+          ".sdf",
+          ".p2i"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -46,7 +56,402 @@
         "scopeName": "source.proii",
         "path": "./syntaxes/proii.tmLanguage.json"
       }
-    ]
+    ],
+    "snippets": [
+      {
+        "language": "proii",
+        "path": "./snippets/proii-snippets.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "proii.refreshSemanticTokens",
+        "title": "Refresh Stream Name Highlighting",
+        "category": "PRO/II"
+      },
+      {
+        "command": "proii.toggleColumnLimiter",
+        "title": "Toggle Column Limiter (80-char limit)",
+        "category": "PRO/II"
+      },
+      {
+        "command": "proii.toggleColumnRuler",
+        "title": "Toggle Column Ruler Visualization",
+        "category": "PRO/II"
+      },
+      {
+        "command": "proii.showComponentDefinition",
+        "title": "Show Component Definition",
+        "category": "PRO/II"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "proii.showComponentDefinition",
+          "when": "editorLangId == proii",
+          "group": "navigation@1"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "PRO/II",
+      "properties": {
+        "proii.streamNames.enabledLengths": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "default": [
+            3,
+            4,
+            5,
+            6
+          ],
+          "description": "Stream name lengths to highlight",
+          "scope": "resource"
+        },
+        "proii.streamNames.minLength": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 10,
+          "description": "Minimum stream name length to highlight",
+          "scope": "resource"
+        },
+        "proii.streamNames.maxLength": {
+          "type": "integer",
+          "default": 6,
+          "minimum": 1,
+          "maximum": 10,
+          "description": "Maximum stream name length to highlight",
+          "scope": "resource"
+        },
+        "proii.format.tabSize": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 8,
+          "description": "Number of spaces used for tab replacement. Tabs are always expanded on save, because a tab is a single character but occupies several columns — leaving one in place would shift every column after it and break PRO/II's fixed-column alignment.",
+          "scope": "resource"
+        },
+        "proii.format.alignColumnsOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Align unit operation, UID and parameters to fixed columns on save",
+          "scope": "resource"
+        },
+        "proii.format.unitStartColumn": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 80,
+          "description": "Start column for unit operation keywords",
+          "scope": "resource"
+        },
+        "proii.format.uidColumn": {
+          "type": "integer",
+          "default": 15,
+          "minimum": 1,
+          "maximum": 120,
+          "description": "Column for UID fields",
+          "scope": "resource"
+        },
+        "proii.format.parameterStartColumn": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 120,
+          "description": "Start column for parameters",
+          "scope": "resource"
+        },
+        "proii.format.valueColumn": {
+          "type": "integer",
+          "default": 15,
+          "minimum": 1,
+          "maximum": 120,
+          "description": "Column where parameter values start",
+          "scope": "resource"
+        },
+        "proii.format.commentColumn": {
+          "type": "integer",
+          "default": 43,
+          "minimum": 1,
+          "maximum": 120,
+          "description": "Column where trailing $ comments are aligned",
+          "scope": "resource"
+        },
+        "proii.format.alignComments": {
+          "type": "boolean",
+          "default": true,
+          "description": "Align trailing comments to the configured comment column",
+          "scope": "resource"
+        },
+        "proii.validation.checkFlowsheet": {
+          "type": "boolean",
+          "default": true,
+          "description": "Report disconnected sub-flowsheets and units with no feed or no product",
+          "scope": "resource"
+        },
+        "proii.validation.checkUnconsumedProducts": {
+          "type": "boolean",
+          "default": false,
+          "description": "Report streams that are produced but never consumed (final products are normally unconsumed)",
+          "scope": "resource"
+        },
+        "proii.validation.checkMissingSources": {
+          "type": "boolean",
+          "default": false,
+          "description": "Report streams that are consumed but never produced (fresh feeds are normally unproduced)",
+          "scope": "resource"
+        },
+        "proii.validation.checkRecycles": {
+          "type": "boolean",
+          "default": false,
+          "description": "Report streams that form recycle loops (tear streams)",
+          "scope": "resource"
+        },
+        "proii.inlayHints.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show inline hints (stream descriptions and unit types) in the editor",
+          "scope": "resource"
+        },
+        "proii.inlayHints.streamDescriptions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the resolved description of a stream inline on FEED / PROD lines",
+          "scope": "resource"
+        },
+        "proii.inlayHints.unitTypes": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the unit type next to a unit operation UID",
+          "scope": "resource"
+        },
+        "proii.inlayHints.maxDescriptionLength": {
+          "type": "integer",
+          "default": 40,
+          "minimum": 10,
+          "maximum": 200,
+          "description": "Maximum length of an inline stream description before it is truncated",
+          "scope": "resource"
+        },
+        "proii.codeLens.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show code lens annotations above unit operations and stream declarations",
+          "scope": "resource"
+        },
+        "proii.codeLens.showUnitSummary": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the unit type and feed/product counts above each unit operation",
+          "scope": "resource"
+        },
+        "proii.codeLens.showStreamUsage": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show how many times each stream is used above its declaration",
+          "scope": "resource"
+        },
+        "proii.columnLimiter.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the 80-column width limiter",
+          "scope": "resource"
+        },
+        "proii.columnLimiter.columnLimit": {
+          "type": "integer",
+          "default": 80,
+          "minimum": 40,
+          "maximum": 200,
+          "description": "Maximum column width",
+          "scope": "resource"
+        },
+        "proii.columnLimiter.warnOnExceed": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show warnings for lines exceeding the column limit",
+          "scope": "resource"
+        },
+        "proii.columnLimiter.enableAutoFix": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable quick-fix code actions",
+          "scope": "resource"
+        },
+        "proii.columnLimiter.showRuler": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the configured column ruler",
+          "scope": "resource"
+        }
+      }
+    },
+    "semanticTokenTypes": [
+      {
+        "id": "streamName",
+        "description": "Stream name dynamically parsed from NAME or stream data"
+      },
+      {
+        "id": "unitId",
+        "description": "Unit operation UID"
+      },
+      {
+        "id": "nameDescription",
+        "description": "Description text in a NAME section"
+      }
+    ],
+    "semanticTokenModifiers": [
+      {
+        "id": "streamReference",
+        "description": "Reference to a defined stream"
+      }
+    ],
+    "semanticTokenColors": {
+      "streamName": {
+        "dark": "#569CD6",
+        "light": "#0000FF",
+        "highContrast": "#569CD6",
+        "fontStyle": ""
+      },
+      "unitId": {
+        "dark": "#CE9178",
+        "light": "#A31515",
+        "highContrast": "#F28B82",
+        "fontStyle": ""
+      },
+      "nameDescription": {
+        "dark": "#D7BA7D",
+        "light": "#795E26",
+        "highContrast": "#FFD966",
+        "fontStyle": "italic"
+      }
+    },
+    "configurationDefaults": {
+      "editor.semanticHighlighting.enabled": true,
+      "editor.semanticTokenColorCustomizations": {
+        "enabled": true,
+        "rules": {
+          "streamName": {
+            "foreground": "#569CD6"
+          },
+          "unitId": {
+            "foreground": "#CE9178"
+          },
+          "nameDescription": {
+            "foreground": "#D7BA7D",
+            "fontStyle": "italic"
+          }
+        }
+      },
+      "editor.tokenColorCustomizations": {
+        "textMateRules": [
+          {
+            "scope": [
+              "comment.line.dollar.proii",
+              "comment.line.percent.proii"
+            ],
+            "settings": {
+              "foreground": "#6A9955",
+              "fontStyle": "italic"
+            }
+          },
+          {
+            "scope": [
+              "comment.line.dollar.inline.proii",
+              "comment.line.percent.inline.proii",
+              "comment.line.slash-star.proii"
+            ],
+            "settings": {
+              "foreground": "#7FAF7B",
+              "fontStyle": "italic"
+            }
+          },
+          {
+            "scope": [
+              "constant.character.escape.continuation.proii"
+            ],
+            "settings": {
+              "foreground": "#9CDCFE"
+            }
+          },
+          {
+            "scope": [
+              "string.unquoted.unit-id.proii",
+              "string.unquoted.unit-name.proii"
+            ],
+            "settings": {
+              "foreground": "#CE9178"
+            }
+          },
+          {
+            "scope": [
+              "string.unquoted.stream-description.proii"
+            ],
+            "settings": {
+              "foreground": "#D7BA7D",
+              "fontStyle": "italic"
+            }
+          },
+          {
+            "scope": [
+              "variable.parameter.proii"
+            ],
+            "settings": {
+              "foreground": "#9CDCFE"
+            }
+          },
+          {
+            "scope": [
+              "keyword.control.section.proii",
+              "constant.language.method.proii"
+            ],
+            "settings": {
+              "foreground": "#C586C0"
+            }
+          },
+          {
+            "scope": [
+              "entity.name.type.unit.proii"
+            ],
+            "settings": {
+              "foreground": "#DCDCAA"
+            }
+          },
+          {
+            "scope": [
+              "constant.numeric.integer.proii",
+              "constant.numeric.decimal.proii",
+              "constant.numeric.scientific.proii"
+            ],
+            "settings": {
+              "foreground": "#B5CEA8"
+            }
+          },
+          {
+            "scope": [
+              "punctuation.separator.proii",
+              "keyword.operator.separator.proii"
+            ],
+            "settings": {
+              "foreground": "#808080"
+            }
+          },
+          {
+            "scope": [
+              "keyword.operator.assignment.proii"
+            ],
+            "settings": {
+              "foreground": "#D4D4D4"
+            }
+          }
+        ]
+      }
+    }
   },
   "scripts": {
     "compile": "cd client && npm run compile && cd ../server && npm run compile",

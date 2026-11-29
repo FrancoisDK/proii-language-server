@@ -40,14 +40,15 @@ describe('Lexer', () => {
         });
 
         test('tokenizes keywords', () => {
-            const lexer = new Lexer('FLASH COLUMN UID FEED TEMP');
+            const lexer = new Lexer('FLASH COLUMN EQUIREACTOR UID FEED TEMP');
             const tokens = lexer.tokenize();
             
             expect(tokens[0].type).toBe(TokenType.FLASH);
             expect(tokens[1].type).toBe(TokenType.COLUMN);
-            expect(tokens[2].type).toBe(TokenType.UID);
-            expect(tokens[3].type).toBe(TokenType.FEED);
-            expect(tokens[4].type).toBe(TokenType.TEMP);
+            expect(tokens[2].type).toBe(TokenType.EQUIREACTOR);
+            expect(tokens[3].type).toBe(TokenType.UID);
+            expect(tokens[4].type).toBe(TokenType.FEED);
+            expect(tokens[5].type).toBe(TokenType.TEMP);
         });
 
         test('tokenizes operators', () => {
@@ -75,6 +76,25 @@ describe('Lexer', () => {
             
             expect(tokens[2].type).toBe(TokenType.COMMENT);
             expect(tokens[2].value).toBe('% Another comment');
+        });
+
+        test('tokenizes inline comments after slash continuation', () => {
+            const lexer = new Lexer('FOVHD 16,16,0 /& $ HCl to HCLS\n1,15,1 / 17,999,1 $ All other comp\'s to SHCL');
+            const tokens = lexer.tokenize();
+            const comments = tokens.filter(t => t.type === TokenType.COMMENT);
+
+            expect(comments).toHaveLength(2);
+            expect(comments[0].value).toBe('$ HCl to HCLS');
+            expect(comments[1].value).toBe('$ All other comp\'s to SHCL');
+        });
+
+        test('tokenizes legacy slash-star comments', () => {
+            const lexer = new Lexer('NAME METHANE /* legacy comment');
+            const tokens = lexer.tokenize();
+            const comment = tokens.find(t => t.type === TokenType.COMMENT);
+
+            expect(comment).toBeDefined();
+            expect(comment?.value).toBe('/* legacy comment');
         });
 
         test('tokenizes continuation character', () => {

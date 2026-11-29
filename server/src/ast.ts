@@ -66,6 +66,11 @@ export interface ParameterNode extends ASTNode {
     type: 'Parameter';
     name: IdentifierNode;
     value: ValueNode;
+    /**
+     * Basis qualifier written between the name and `=`, e.g. `W` in
+     * `RATE(W)=100` or `W,TM/D` in `RATE(W,TM/D)=100`.
+     */
+    qualifier?: string;
 }
 
 /**
@@ -101,6 +106,8 @@ export interface ComponentNode extends ASTNode {
 export interface StreamDataNode extends StatementNode {
     type: 'StreamData';
     statementType: 'PROP' | 'COMP';
+    /** The keyword as written: PROP, PROPERTY, TBP, SPGR, MW, LIGHTEND. */
+    keyword?: string;
     streamName: IdentifierNode;
     dataType: string; // 'DATA', 'RATE', etc.
     parameters: ParameterNode[];

@@ -44,6 +44,9 @@
       "include": "#arithmetic-operators"
     },
     {
+      "include": "#procedure-block"
+    },
+    {
       "include": "#parameters"
     },
     {
@@ -66,12 +69,34 @@
     "comments": {
       "patterns": [
         {
-          "name": "comment.line.dollar.proii",
-          "match": "^\\s*\\$.*$"
+          "name": "comment.line.dollar.inline.proii",
+          "begin": "\\$",
+          "end": "(?=$)",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.proii"
+            }
+          }
         },
         {
-          "name": "comment.line.dollar.inline.proii",
-          "match": "\\$.*$"
+          "name": "comment.line.percent.inline.proii",
+          "begin": "%",
+          "end": "(?=$)",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.proii"
+            }
+          }
+        },
+        {
+          "name": "comment.line.slash-star.proii",
+          "begin": "/\\*",
+          "end": "(?=$)",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.proii"
+            }
+          }
         }
       ]
     },
@@ -145,6 +170,25 @@
           "end": "^(?!\\s*\\w+\\s*,)",
           "patterns": [
             {
+              "name": "meta.stream-name-description.proii",
+              "match": "^\\s*(NAME)\\s+([A-Z][A-Z0-9_-]*)\\s*,\\s*(.*?)(/\\*.*$|$)",
+              "captures": {
+                "1": { "name": "keyword.control.proii" },
+                "2": { "name": "string.unquoted.name.proii" },
+                "3": { "name": "string.unquoted.stream-description.proii" },
+                "4": { "name": "comment.line.slash-star.proii" }
+              }
+            },
+            {
+              "name": "meta.stream-name-description-continuation.proii",
+              "match": "^\\s*([A-Z][A-Z0-9_-]*)\\s*,\\s*(.*?)(/\\*.*$|$)",
+              "captures": {
+                "1": { "name": "string.unquoted.name.proii" },
+                "2": { "name": "string.unquoted.stream-description.proii" },
+                "3": { "name": "comment.line.slash-star.proii" }
+              }
+            },
+            {
               "name": "string.unquoted.name.proii",
               "match": "\\w+"
             },
@@ -153,8 +197,7 @@
               "match": ","
             },
             {
-              "name": "comment.line.continuation.proii",
-              "match": "/\\*"
+              "include": "#comments"
             }
           ]
         }
@@ -174,7 +217,7 @@
           "patterns": [
             {
               "name": "meta.result-line.proii",
-              "begin": "^\\s*(\\d+)\\s*,\\s*",
+              "begin": "^\\s*(\\d+)\\s*,\\s*(?=[A-Za-z])",
               "beginCaptures": {
                 "1": { "name": "constant.numeric.integer.proii" }
               },
@@ -182,7 +225,12 @@
               "endCaptures": {
                 "1": { "name": "constant.character.escape.continuation.proii" }
               },
-              "contentName": "string.unquoted.result-description.proii"
+              "contentName": "string.unquoted.result-description.proii",
+              "patterns": [
+                {
+                  "include": "#comments"
+                }
+              ]
             },
             {
               "name": "meta.result-continued-line.proii",
@@ -191,7 +239,12 @@
               "endCaptures": {
                 "1": { "name": "constant.character.escape.continuation.proii" }
               },
-              "contentName": "string.unquoted.result-description.proii"
+              "contentName": "string.unquoted.result-description.proii",
+              "patterns": [
+                {
+                  "include": "#comments"
+                }
+              ]
             }
           ]
         }
@@ -201,18 +254,28 @@
       "patterns": [
         {
           "name": "meta.result-line.proii",
-          "begin": "^\\s*(\\d+)\\s*,\\s*",
+          "begin": "^\\s*(\\d+)\\s*,\\s*(?=[A-Za-z])",
           "beginCaptures": { "1": { "name": "constant.numeric.integer.proii" } },
           "end": "(\\s*/\\s*&\\s*$)|$",
           "endCaptures": { "1": { "name": "constant.character.escape.continuation.proii" } },
-          "contentName": "string.unquoted.result-description.proii"
+          "contentName": "string.unquoted.result-description.proii",
+          "patterns": [
+            {
+              "include": "#comments"
+            }
+          ]
         },
         {
           "name": "meta.result-continued-line.proii",
           "begin": "^\\s*,\\s*",
           "end": "(\\s*/\\s*&\\s*$)|$",
           "endCaptures": { "1": { "name": "constant.character.escape.continuation.proii" } },
-          "contentName": "string.unquoted.result-description.proii"
+          "contentName": "string.unquoted.result-description.proii",
+          "patterns": [
+            {
+              "include": "#comments"
+            }
+          ]
         }
       ]
     },
@@ -250,6 +313,10 @@
           },
           "patterns": [
             {
+              "name": "constant.character.escape.continuation.proii",
+              "match": "/\\s*&|&"
+            },
+            {
               "name": "constant.numeric.component-id.proii",
               "match": "\\b\\d+(?=,)"
             },
@@ -262,12 +329,11 @@
               "match": "[,/]"
             },
             {
-              "name": "constant.character.escape.continuation.proii",
-              "match": "&|/&"
-            },
-            {
               "name": "keyword.operator.separator.proii",
               "match": ","
+            },
+            {
+              "include": "#comments"
             }
           ]
         }
@@ -289,6 +355,10 @@
           },
           "patterns": [
             {
+              "name": "constant.character.escape.continuation.proii",
+              "match": "/\\s*&|&"
+            },
+            {
               "include": "#numbers"
             },
             {
@@ -298,10 +368,6 @@
             {
               "name": "punctuation.separator.proii",
               "match": ","
-            },
-            {
-              "name": "constant.character.escape.continuation.proii",
-              "match": "&|/\\s*&"
             },
             {
               "include": "#comments"
@@ -314,7 +380,7 @@
       "patterns": [
         {
           "name": "entity.name.type.unit.proii",
-          "match": "^\\s*(FLASH|CALC|CALCULATOR|COMPRESSOR|STCALC|COLUMN|PUMP|MIXER|SPLITTER|HX|HCURVE|VALVE|CONTROLLER|OPTIMIZER|SIDESTRIPPER|EQUREACTOR|REACTOR)\\b"
+          "match": "^\\s*(FLASH|CALC|CALCULATOR|COMPRESSOR|STCALC|COLUMN|PUMP|MIXER|SPLITTER|HX|HCURVE|VALVE|CONTROLLER|OPTIMIZER|SIDESTRIPPER|EQUREACTOR|EQUIREACTOR|REACTOR)\\b"
         }
       ]
     },
@@ -377,7 +443,7 @@
       "patterns": [
         {
           "name": "variable.parameter.proii",
-          "match": "\\b(UID|NAME|TEMP|TEMPERATURE|PRES|PRESS|PRESSURE|RATE|COMP|COMPOSITION|STRM|SET|DEFINE|FEED|PROD|PRODUCT|FPROD|METHOD|ISOT|ADIA|ISO|ADIABATIC|SPEC|VARY|CPARAM|CONSTR|OBJECT|REFS|NORM|NORMALIZE|PETRO|TRANSPORT|FLPO|CETA|DEFAULT|PROP|PROPERTY|SYSTEM|TYPE|MODEL|SIMPLE|TEST|KETTLE|THERMOSIPHON|BAFFLE|MIX|MIXED|BUBBLE|BUBB|PART|TFIX|DTBB|VALUE|ATOL|MAXI|MINI|EST2|TRAY|TRAYS|STAGE|STAGES|DRAW|LDRAW|VDRAW|OVHD|ROVHD|BTMS|DISTILLATE|SIDE|SIDESTREAM|SECTION|CAPACITY|PHASE|DPCOLUMN|PROCEDURE|RETURN|CALL|REAL|INTEGER|MINIMIZE|MAXIMIZE|SOLVE|CONTINUE|ASENTERED|NATURAL|TRIALS|RECYCLE|ALL|NONE|ENGLISH|SI|METRIC|PROJECT|PROBLEM|USER|DATE|CASE|NEWFILE|DATA|STREAM|PROFILE|INPUT|COMPONENT|MBALANCE|SEQMAP|TBP|PROPTABLE|RECOVERY|SUMMARY|TLOADING|HTOTAL|LFRAC|VFRAC|SFRACTION|FWFRAC|CRATE|LRATE|ARATE|SRATE|LIQUID|VAPOR|VAPOUR|DENSITY|SPGR|API|VISC|VISCOSITY|CP|CV|TCOND|SURF|SURFACE|MW|ZFACTOR|CPRATIO|TC|PC|CPCT|CFRAC|GV|FLPO|ENTHALPY|ENTROPY|HTEMP|CTEMP|HFLOW|CFLOW|DUTY|HOT|HOTSIDE|COLD|COLDSIDE|OPER|OPERATION|POLY|POUT|PIN|DELP|DP|ENRATIO|RATIO|REFLUX|REBOILER|CONDENSER|COND|CONFIG|CONFIGURATION|EFFICIENCY|EFF|MEFF|PRATIO|RPM|WORK|WTOL|PDESIGN|HEAD|COOLER|ACTEMP|ISOTHERMAL|DT|DPTO|BPTO|UA|LMTD|MITA|HLEAK|TSAME|TDUTY|NUMBER|CELL|TCELL|METHODS|ANGLE|PSUBMERGED|RLIQUID|RCAKE|RHEIGHT|OVERFLOW|UNDERFLOW|FILTRATE|CAKE|LRATIO|WRATIO|VOLUME|VMAX|TMAX|TMIN|ADIABATIC|DPIN|TOUT|TSTR|TIN|LENGTH|DIAMETER|FRICTION|FLOWEFF|TAMBIENT|DPMAX|KFACTOR|VAVG|RROUGHNESS|AROUGH|CALCULATION|ASME|GPSA|PRSWITCH|COPT|SINGLE|MULT|REFRPM|HBASIS|ENERGY|XOPTION|STOP|ISOTHERMAL|VAVG|U|AREA|FT|FTOL|CONFIG|EVALUATE|ESTIMATE|MODEL|DAMP|ERRINC|CUTOFF|IO|ENHANCEDIO|FREEWATER|SIMSTOP|SEPARATE|NOTSEPARATE|TSEPARATE|TNOTSEPARATE|SUPERCEDE|CESTIMATE|LIQU|VAPO|LFEST|VFEST|RTEST|DPCALC|PTOP|DPCOLUMN|PSPEC|CEST|VAVG|POINTS|FOVHD|FBTMS|RXCALC|EQUR|DEWWATER|PARAMETER|PACKING|SIZE|HEIGHT|FRAC|SRXSTR|SMR|SWR|SHIFT|SPASS|TPASS|SGVR|XOVHD|HOTVOL|SEQUENCE|FLASH|CALC|CONFIGURE|RESULT|UTILITY|TPSPEC)\\b"
+          "match": "\\b(UID|NAME|TEMP|TEMPERATURE|PRES|PRESS|PRESSURE|RATE|COMP|COMPOSITION|STRM|SET|DEFINE|FEED|PROD|PRODUCT|FPROD|METHOD|ISOT|ADIA|ISO|ADIABATIC|SPEC|VARY|CPARAM|CONSTR|OBJECT|REFS|NORM|NORMALIZE|PETRO|TRANSPORT|FLPO|CETA|DEFAULT|PROP|PROPERTY|SYSTEM|TYPE|MODEL|SIMPLE|TEST|KETTLE|THERMOSIPHON|BAFFLE|MIX|MIXED|BUBBLE|BUBB|PART|TFIX|DTBB|DTAD|DT|FACTOR|VALUE|ATOL|MAXI|MINI|EST2|TRAY|TRAYS|STAGE|STAGES|DRAW|LDRAW|VDRAW|OVHD|ROVHD|BTMS|RBTMS|RPROD|XPROD|XBTMS|DISTILLATE|SIDE|SIDESTREAM|SECTION|CAPACITY|PHASE|DPCOLUMN|PROCEDURE|RETURN|CALL|REAL|INTEGER|MINIMIZE|MAXIMIZE|SOLVE|CONTINUE|ASENTERED|NATURAL|TRIALS|RECYCLE|ALL|NONE|ENGLISH|SI|METRIC|PROJECT|PROBLEM|USER|DATE|CASE|NEWFILE|DATA|STREAM|PROFILE|INPUT|COMPONENT|MBALANCE|SEQMAP|TBP|PROPTABLE|RECOVERY|SUMMARY|TLOADING|HTOTAL|LFRAC|VFRAC|SFRACTION|FWFRAC|CRATE|LRATE|ARATE|SRATE|LIQUID|VAPOR|VAPOUR|DENSITY|SPGR|API|VISC|VISCOSITY|CP|CV|TCOND|SURF|SURFACE|MW|ZFACTOR|CPRATIO|TC|PC|CPCT|CFRAC|GV|ENTHALPY|ENTROPY|HTEMP|CTEMP|HFLOW|CFLOW|DUTY|HOT|HOTSIDE|COLD|COLDSIDE|OPER|OPERATION|POLY|POUT|PIN|DELP|DP|ENRATIO|RATIO|REFLUX|REBOILER|CONDENSER|COND|CONFIG|CONFIGURATION|EFFICIENCY|EFF|MEFF|PRATIO|RPM|WORK|WTOL|PDESIGN|HEAD|COOLER|ACTEMP|ISOTHERMAL|DPTO|BPTO|UA|LMTD|MITA|HLEAK|TSAME|TDUTY|NUMBER|CELL|TCELL|METHODS|ANGLE|PSUBMERGED|RLIQUID|RCAKE|RHEIGHT|OVERFLOW|UNDERFLOW|FILTRATE|CAKE|LRATIO|WRATIO|VOLUME|VMAX|TMAX|TMIN|DPIN|TOUT|TSTR|TIN|LENGTH|DIAMETER|FRICTION|FLOWEFF|TAMBIENT|DPMAX|KFACTOR|VAVG|RROUGHNESS|AROUGH|CALCULATION|ASME|GPSA|PRSWITCH|COPT|SINGLE|MULT|REFRPM|HBASIS|ENERGY|XOPTION|STOP|U|AREA|FT|FTOL|EVALUATE|ESTIMATE|DAMP|ERRINC|CUTOFF|IO|ENHANCEDIO|FREEWATER|SIMSTOP|SEPARATE|NOTSEPARATE|TSEPARATE|TNOTSEPARATE|SUPERCEDE|CESTIMATE|LIQU|VAPO|LFEST|VFEST|RTEST|DPCALC|PTOP|PSPEC|CEST|POINTS|FOVHD|FBTMS|RXCALC|EQUR|DEWWATER|PARAMETER|PACKING|SIZE|HEIGHT|FRAC|SRXSTR|SMR|SWR|SHIFT|SPASS|TPASS|SGVR|XOVHD|HOTVOL|SEQUENCE|FLASH|CALC|CONFIGURE|RESULT|UTILITY|TPSPEC)\\b"
         }
       ]
     },
@@ -386,6 +452,39 @@
         {
           "name": "support.function.arithmetic.proii",
           "match": "\\b(PLUS|SUM|ADD|MINUS|DIFF|SUBT|TIMES|MULTIPLY|DIVIDE|DIVIDEBY|RATIO|OVER)\\b"
+        }
+      ]
+    },
+    "procedure-block": {
+      "begin": "^\\s*(PROCEDURE)\\b",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.procedure.proii"
+        }
+      },
+      "end": "^\\s*(RETURN)\\b",
+      "endCaptures": {
+        "1": {
+          "name": "keyword.control.conditional.proii"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "name": "entity.name.function.operator.arithmetic.proii",
+          "match": "\\/"
+        },
+        {
+          "name": "keyword.operator.assignment.proii",
+          "match": "="
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#arithmetic-operators"
         }
       ]
     },
@@ -435,7 +534,7 @@
         },
         {
           "name": "constant.character.escape.continuation.proii",
-          "match": "&|/&"
+          "match": "/\\s*&|&"
         },
         {
           "name": "keyword.operator.separator.proii",

@@ -5,3 +5,10 @@ dist/
 *.log
 .vscode-test/
 .DS_Store
+
+# Test / debug run output
+server/*.txt
+server/src/test/debug_symbols.ts
+server/src/test/manual-runner.ts
+server/run-tests.js
+server/test-integration.js

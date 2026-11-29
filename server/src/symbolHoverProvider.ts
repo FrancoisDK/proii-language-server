@@ -10,7 +10,7 @@ import { SymbolTable, SymbolKind } from './symbolTable';
  * Create hover content for stream symbols
  */
 export function createStreamHover(symbolTable: SymbolTable, streamName: string): Hover | null {
-    const symbol = symbolTable.getSymbol(streamName);
+    const symbol = symbolTable.getStream(streamName);
     
     if (!symbol || symbol.kind !== SymbolKind.STREAM) {
         return null;
@@ -19,7 +19,7 @@ export function createStreamHover(symbolTable: SymbolTable, streamName: string):
     const markdown: string[] = [];
     
     // Title with stream icon
-    markdown.push(`### 🌊 Stream: ${symbol.name}\n`);
+    markdown.push(`### ℹ️ Stream: ${symbol.name}\n`);
     
     // Description (from NAME statements)
     if (symbol.metadata?.description) {
@@ -27,28 +27,55 @@ export function createStreamHover(symbolTable: SymbolTable, streamName: string):
     }
     
     // Properties table
-    const hasProps = symbol.metadata?.temp || symbol.metadata?.pres || symbol.metadata?.rate;
-    if (hasProps && symbol.metadata) {
+    const meta = symbol.metadata;
+    const hasProps = !!meta && (
+        meta.temp !== undefined ||
+        meta.pres !== undefined ||
+        meta.rate !== undefined ||
+        meta.phase !== undefined ||
+        (meta.composition?.length ?? 0) > 0
+    );
+    if (hasProps && meta) {
         markdown.push(`| Property | Value |`);
         markdown.push(`|----------|-------|`);
-        
-        if (symbol.metadata.temp !== undefined) {
-            markdown.push(`| **Temperature** | ${symbol.metadata.temp} °C |`);
+
+        if (meta.temp !== undefined) {
+            markdown.push(`| **Temperature** | ${meta.temp} °C |`);
         }
-        
-        if (symbol.metadata.pres !== undefined) {
-            markdown.push(`| **Pressure** | ${symbol.metadata.pres} bar |`);
+
+        if (meta.pres !== undefined) {
+            markdown.push(`| **Pressure** | ${meta.pres} bar |`);
         }
-        
-        if (symbol.metadata.rate !== undefined) {
-            const unit = symbol.metadata.rateUnit || 'kg/hr';
-            markdown.push(`| **Rate** | ${symbol.metadata.rate} ${unit} |`);
+
+        if (meta.rate !== undefined) {
+            const unit = meta.rateUnit || 'kg/hr';
+            markdown.push(`| **Rate** | ${meta.rate} ${unit} |`);
         }
-        
-        if (symbol.metadata.phase) {
-            markdown.push(`| **Phase** | ${symbol.metadata.phase} |`);
+
+        if (meta.phase) {
+            markdown.push(`| **Phase** | ${meta.phase} |`);
         }
-        
+
+        if (meta.composition && meta.composition.length > 0) {
+            const basis = meta.compositionBasis ? ` (${meta.compositionBasis})` : '';
+            markdown.push(`| **Components** | ${meta.composition.length} specified${basis} |`);
+        }
+
+        markdown.push('');
+    }
+
+    // Composition detail, truncated so hover stays readable.
+    if (meta?.composition && meta.composition.length > 0) {
+        const shown = meta.composition.slice(0, 12);
+        markdown.push(`**Composition${meta.compositionBasis ? ` (${meta.compositionBasis})` : ''}:**`);
+        markdown.push('```');
+        for (const pair of shown) {
+            markdown.push(`${String(pair.index).padStart(3)}  ${pair.value}`);
+        }
+        if (meta.composition.length > shown.length) {
+            markdown.push(`... ${meta.composition.length - shown.length} more`);
+        }
+        markdown.push('```');
         markdown.push('');
     }
     
@@ -129,7 +156,7 @@ export function createComponentHover(symbolTable: SymbolTable, componentName: st
  * Create hover content for unit operation symbols
  */
 export function createUnitOperationHover(symbolTable: SymbolTable, unitName: string): Hover | null {
-    const symbol = symbolTable.getSymbol(unitName);
+    const symbol = symbolTable.getUnit(unitName);
     
     if (!symbol || symbol.kind !== SymbolKind.UNIT) {
         return null;
@@ -159,10 +186,34 @@ export function createUnitOperationHover(symbolTable: SymbolTable, unitName: str
 /**
  * Main hover provider that delegates to specific handlers
  */
-export function provideHover(symbolTable: SymbolTable, word: string): Hover | null {
+export function provideHover(
+    symbolTable: SymbolTable,
+    word: string,
+    preferredKind?: 'stream' | 'unit' | 'component'
+): Hover | null {
     const upperWord = word.toUpperCase();
-    const symbol = symbolTable.getSymbol(upperWord);
-    
+    let symbol = preferredKind
+        ? (preferredKind === 'stream'
+            ? symbolTable.getStream(upperWord)
+            : preferredKind === 'unit'
+                ? symbolTable.getUnit(upperWord)
+                : symbolTable.getSymbol(upperWord))
+        : symbolTable.getSymbol(upperWord);
+
+    if (!symbol && /^\d+$/.test(word)) {
+        const componentId = Number.parseInt(word, 10);
+        const component = symbolTable
+            .getAllSymbols()
+            .find(candidate =>
+                candidate.kind === SymbolKind.COMPONENT &&
+                candidate.metadata?.libid === componentId
+            );
+
+        if (component) {
+            return createComponentHover(symbolTable, component.name);
+        }
+    }
+
     if (!symbol) {
         return null;
     }

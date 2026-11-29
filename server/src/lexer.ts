@@ -83,6 +83,10 @@ export class Lexer {
         }
         if (char === '/') {
             const col = this.column;
+            if (this.peek() === '*') {
+                this.scanSlashStarComment();
+                return;
+            }
             this.advance();
             this.tokens.push(this.createToken(TokenType.SLASH, '/', 1, col));
             return;
@@ -94,9 +98,30 @@ export class Lexer {
             return;
         }
         if (char === '-') {
-            // Could be minus or start of negative number
-            if (this.isDigit(this.peek())) {
+            // Could be:
+            // 1. Start of negative number (if followed by digit at start of value)
+            // 2. Part of identifier/hyphenated name (if preceded by alphanumeric)
+            // 3. Minus operator
+            const nextChar = this.peek();
+            if (this.isDigit(nextChar) && this.couldBeNegativeNumber()) {
                 this.scanNumber();
+            } else if (this.isAlpha(nextChar) && this.isPreviousTokenAlphanumeric()) {
+                // Continue identifier with hyphen (e.g., F-100)
+                let value = '';
+                // Get the last identifier token and append to it
+                if (this.tokens.length > 0 && this.tokens[this.tokens.length - 1].type === TokenType.IDENTIFIER) {
+                    const lastToken = this.tokens.pop()!;
+                    value = lastToken.value + '-';
+                } else {
+                    value = '-';
+                    this.advance();
+                }
+                // Continue reading the identifier
+                while (this.isAlphaNumeric(this.currentChar()) || this.currentChar() === '_' || this.currentChar() === '-') {
+                    value += this.currentChar();
+                    this.advance();
+                }
+                this.tokens.push(this.createToken(TokenType.IDENTIFIER, value, value.length));
             } else {
                 const col = this.column;
                 this.advance();
@@ -167,6 +192,21 @@ export class Lexer {
     }
 
     /**
+     * Scan a legacy /* comment to end of line
+     */
+    private scanSlashStarComment(): void {
+        const startColumn = this.column;
+        let value = '';
+
+        while (this.currentChar() !== '\n' && !this.isAtEnd()) {
+            value += this.currentChar();
+            this.advance();
+        }
+
+        this.tokens.push(this.createToken(TokenType.COMMENT, value, value.length, startColumn));
+    }
+
+    /**
      * Scan a number (integer, decimal, or scientific notation)
      */
     private scanNumber(): void {
@@ -222,8 +262,9 @@ export class Lexer {
         const startColumn = this.column;
         let value = '';
         
-        // Read alphanumeric characters and underscores
-        while (this.isAlphaNumeric(this.currentChar()) || this.currentChar() === '_') {
+        // Read alphanumeric characters, underscores, and hyphens
+        // Hyphens are common in PRO/II identifiers (e.g., F-100, HX-1)
+        while (this.isAlphaNumeric(this.currentChar()) || this.currentChar() === '_' || this.currentChar() === '-') {
             value += this.currentChar();
             this.advance();
         }
@@ -323,5 +364,28 @@ export class Lexer {
      */
     private isAlphaNumeric(char: string): boolean {
         return this.isAlpha(char) || this.isDigit(char);
+    }
+
+    /**
+     * Helper: Check if a minus sign could start a negative number
+     * (e.g., in parameter assignments like TEMP=-5)
+     */
+    private couldBeNegativeNumber(): boolean {
+        if (this.tokens.length === 0) return true;
+        
+        const lastToken = this.tokens[this.tokens.length - 1];
+        // A hyphen directly after an identifier is part of a hyphenated name
+        // (e.g. F-100), never a negative number.
+        if (lastToken.type === TokenType.IDENTIFIER) return false;
+        return true;
+    }
+
+    /**
+     * Helper: Check if previous token is alphanumeric (for hyphenated identifiers)
+     */
+    private isPreviousTokenAlphanumeric(): boolean {
+        if (this.tokens.length === 0) return false;
+        const lastToken = this.tokens[this.tokens.length - 1];
+        return lastToken.type === TokenType.IDENTIFIER || lastToken.type === TokenType.NUMBER;
     }
 }

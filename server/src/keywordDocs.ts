@@ -105,6 +105,15 @@ export const KEYWORD_DOCS: Map<string, KeywordDoc> = new Map([
         syntax: 'REACTOR UID=name\n  TYPE=type\n  FEED=stream\n  PROD=stream\n  REACTION=...',
         example: 'REACTOR UID=R101\n  TYPE=CONVERSION\n  FEED=REACTANTS\n  PROD=PRODUCTS\n  TEMP=350, PRES=100'
     }],
+
+    ['EQUIREACTOR', {
+        keyword: 'EQUIREACTOR',
+        category: 'unit-operation',
+        description: 'Equilibrium reactor. Alias for EQUREACTOR/RXEQUIL with equilibrium and approach-to-equilibrium reaction modeling.',
+        parameters: ['UID', 'NAME', 'FEED', 'PROD', 'OPERATION', 'RXCALC', 'REACTION', 'APPROACH', 'TEMP', 'PRES'],
+        syntax: 'EQUIREACTOR UID=name\n  FEED=stream\n  PRODUCT V=stream\n  OPERATION ...\n  RXCALC MODEL=...\n  REACTION ...\n  APPROACH ...',
+        example: 'EQUIREACTOR UID=RX1\n  FEED=F1\n  PRODUCT V=V1\n  OPERATION PHASE=V, TEMPERATURE=1530, ISOTHERMAL\n  RXCALC MODEL=STOIC\n  REACTION 1\n  APPROACH DT=50'
+    }],
     
     ['CALCULATOR', {
         keyword: 'CALCULATOR',
@@ -192,6 +201,15 @@ export const KEYWORD_DOCS: Map<string, KeywordDoc> = new Map([
         description: 'Specifies outlet stream(s) from a unit operation. Can include phase designations (V=vapor, L=liquid).',
         syntax: 'PROD=stream or PROD=V=vapor, L=liquid',
         example: 'PROD=PRODUCT1 or PROD=V=VAPOR, L=LIQUID'
+    }],
+
+    ['PRODUCT', {
+        keyword: 'PRODUCT',
+        category: 'parameter',
+        description: 'Declares the outlet stream(s) of a unit operation. Each product may carry a phase selector: M = mixed (vapor + liquid), V = vapor only, L = liquid only, W = water/aqueous, S = solid.',
+        parameters: ['M', 'V', 'L', 'W', 'S', 'OVHD', 'BTMS', 'LDRAW', 'VDRAW'],
+        syntax: 'PRODUCT phase=sid, phase=sid, ...\n  PRODUCT OVHD(basis)=sid,value, BTMS(basis)=sid,value',
+        example: 'PRODUCT   M=MIX1\n  PRODUCT   V=VAP1, L=LIQ1\n  PRODUCT   OVHD(M)=DIST, 100, BTMS(M)=BOT, 50'
     }],
     
     ['TEMP', {

@@ -12,6 +12,79 @@ import {
     ComponentNode, ValueNode, SectionType
 } from './ast';
 
+/**
+ * Trailer flags that follow a complete value and close a specification rather
+ * than continuing a list:
+ *
+ *   RATE(W)=25, NORM              & $ Initial rate estimate
+ *   COMP(WT)= 1, 100,NORM           $ Water
+ *   FP=1.0 NORMALIZE
+ */
+const TRAILING_FLAGS = new Set([
+    'NORM', 'NORMALIZE', 'NORMALIZED', 'NONORM', 'CALC', 'BLEND', 'AVERAGE'
+]);
+
+/**
+ * Statements that declare a product stream. `PROD`/`PRODUCT` are handled
+ * separately because they are lexer keywords.
+ */
+const PRODUCT_STATEMENT_KEYWORDS = new Set([
+    'OVHD', 'BTMS', 'LDRAW', 'VDRAW', 'DRAW', 'DISTILLATE', 'SIDE',
+    'SIDESTREAM', 'WATER'
+]);
+
+/**
+ * Sub-statement keywords that keep a unit-operation block open. Without these
+ * a `PARAMETER` or `OPER` line would terminate the block before its FEED and
+ * PRODUCT statements are reached.
+ */
+const UNIT_SUB_STATEMENT_KEYWORDS = new Set([
+    'PARAMETER', 'OPER', 'OPERATION', 'SPEC', 'VARY', 'CPARAM', 'CONSTR',
+    'DEFINE', 'METHOD', 'SET', 'RXCALC', 'RXSTOIC', 'RXSET', 'REACTION',
+    'BASE', 'COMPONENT', 'EQUILIBRIUM', 'APPROACH', 'FRACTION', 'ENTRAINMENT',
+    'ENTPROD', 'PERCENT', 'HOTVOL', 'WET', 'DRY', 'ERATE', 'TOLERANCE',
+    'TMAX', 'TMIN', 'PRINT', 'PATH', 'SOLVE', 'CONTINUE', 'STOP', 'ITER',
+    'IPRINT', 'NOPRINT', 'MEASUREMENT', 'ACTION', 'RETURNUNIT', 'ESTIMATE',
+    'EVALUATE', 'CALCULATE', 'CALC', 'STRM', 'COMP', 'PROP', 'DATA', 'TBP',
+    'ASSAY', 'CUTPOINTS', 'BLEND', 'BANK', 'LIBID', 'SEQUENCE', 'UTILITY',
+    'TPSPEC', 'PSPEC', 'AREA', 'U', 'UA', 'LMTD', 'EFF', 'EFFICIENCY',
+    'HEAD', 'RPM', 'WORK', 'DELTA-T', 'DPCALC', 'PTOP', 'DPCOLUMN',
+    'CAPACITY', 'SIZE', 'HEIGHT', 'PACKING', 'STAGE', 'STAGES', 'TRAY',
+    'TRAYS', 'SECTION', 'NORM', 'NORMALIZE', 'PETRO', 'TRANSPORT', 'FLPO',
+    'CETA', 'DEFAULT', 'SYSTEM', 'SIMPLE', 'TEST', 'KETTLE', 'THERMOSIPHON',
+    'BAFFLE', 'MIX', 'MIXED', 'BUBBLE', 'BUBB', 'PART', 'TFIX', 'VALUE',
+    'ATOL', 'MAXI', 'MINI', 'EST2', 'ASENTERED', 'NATURAL', 'TRIALS',
+    'RECYCLE', 'ALL', 'NONE', 'ENGLISH', 'SI', 'METRIC', 'PROJECT',
+    'PROBLEM', 'USER', 'DATE', 'CASE', 'NEWFILE', 'PROFILE', 'INPUT',
+    'MBALANCE', 'SEQMAP', 'PROPTABLE', 'RECOVERY', 'SUMMARY', 'TLOADING',
+    'HTOTAL', 'LFRAC', 'VFRAC', 'SFRACTION', 'FWFRAC', 'CRATE', 'LRATE',
+    'ARATE', 'SRATE', 'LIQUID', 'VAPOR', 'VAPOUR', 'DENSITY', 'SPGR', 'API',
+    'VISC', 'VISCOSITY', 'CP', 'CV', 'TCOND', 'SURF', 'SURFACE', 'MW',
+    'ZFACTOR', 'CPRATIO', 'TC', 'PC', 'CPCT', 'CFRAC', 'GV', 'ENTHALPY',
+    'ENTROPY', 'HTEMP', 'CTEMP', 'HFLOW', 'CFLOW', 'HOTSIDE', 'COLDSIDE',
+    'POLY', 'POUT', 'PIN', 'ENRATIO', 'RATIO', 'CONFIG', 'CONFIGURATION',
+    'MEFF', 'PRATIO', 'WTOL', 'PDESIGN', 'COOLER', 'ACTEMP', 'ISOTHERMAL',
+    'ADIABATIC', 'DPTO', 'BPTO', 'MITA', 'HLEAK', 'TSAME', 'TDUTY',
+    'NUMBER', 'CELL', 'TCELL', 'METHODS', 'ANGLE', 'PSUBMERGED', 'RLIQUID',
+    'RCAKE', 'RHEIGHT', 'OVERFLOW', 'UNDERFLOW', 'FILTRATE', 'CAKE',
+    'LRATIO', 'WRATIO', 'VOLUME', 'VMAX', 'DPIN', 'TOUT', 'TSTR', 'TIN',
+    'LENGTH', 'DIAMETER', 'FRICTION', 'FLOWEFF', 'TAMBIENT', 'DPMAX',
+    'KFACTOR', 'VAVG', 'RROUGHNESS', 'AROUGH', 'CALCULATION', 'ASME', 'GPSA',
+    'PRSWITCH', 'COPT', 'SINGLE', 'MULT', 'REFRPM', 'HBASIS', 'ENERGY',
+    'XOPTION', 'FT', 'FTOL', 'DAMP', 'ERRINC', 'CUTOFF', 'IO', 'ENHANCEDIO',
+    'FREEWATER', 'SIMSTOP', 'SEPARATE', 'NOTSEPARATE', 'TSEPARATE',
+    'TNOTSEPARATE', 'SUPERCEDE', 'CESTIMATE', 'LIQU', 'VAPO', 'LFEST',
+    'VFEST', 'RTEST', 'CEST', 'POINTS', 'SRXSTR', 'SMR', 'SWR', 'SHIFT',
+    'SPASS', 'TPASS', 'SGVR', 'EQUR', 'DEWWATER', 'RESULT', 'CONFIGURE',
+    'TSIZE', 'CONSTANT', 'CEFF', 'ISOT', 'ADIA', 'ISO', 'ISEN', 'BUBL',
+    'DEW', 'TEMP', 'TEMPERATURE', 'PRES', 'PRESSURE', 'RATE', 'DUTY', 'DP',
+    'DELP', 'DT', 'DTBB', 'DTAD', 'FACTOR', 'PHASE', 'TYPE', 'MODEL',
+    'NSTAGE', 'COND', 'CONDENSER', 'REB', 'REBOILER', 'REFLUX', 'HOT',
+    'COLD', 'PROCEDURE', 'RETURN', 'CALL', 'REAL', 'INTEGER', 'IF', 'THEN',
+    'ELSE', 'ELSEIF', 'ENDIF', 'FOVHD', 'FBTMS', 'FPROD', 'ROVHD', 'RBTMS',
+    'RPROD', 'XOVHD', 'XBTMS', 'XPROD', 'COVHD', 'CBTMS', 'CPROD'
+]);
+
 export class Parser {
     private tokens: Token[];
     private position: number = 0;
@@ -29,7 +102,6 @@ export class Parser {
 
         // Skip initial comments and newlines
         this.skipWhitespaceAndComments();
-        console.log(`Parser: Starting main loop, position=${this.position}, tokens=${this.tokens.length}`);
 
         let loopGuard = 0;
         const maxIterations = this.tokens.length * 2; // Allow 2 iterations per token
@@ -45,13 +117,11 @@ export class Parser {
             const section = this.parseSection();
             if (section) {
                 sections.push(section);
-                console.log(`Parser: Added section ${section.sectionType}`);
             }
             this.skipWhitespaceAndComments();
             
             // Safety: if position didn't advance, force skip to prevent infinite loop
             if (this.position === beforePos && !this.isAtEnd()) {
-                console.log(`Parser: Stuck at position ${this.position}, forcing advance`);
                 this.advance();
                 this.skipWhitespaceAndComments();
             }
@@ -183,41 +253,123 @@ export class Parser {
 
         // Parse rest of line and continuations
         let unitLoopGuard = 0;
-        while (!this.isAtEnd() && !this.check(TokenType.NEWLINE)) {
+        while (!this.isAtEnd()) {
             if (++unitLoopGuard > 1000) {
                 const token = this.current();
                 throw new Error(`Infinite loop in parseUnitOperation at position ${this.position}, token: ${token.type} "${token.value}"`);
             }
             
             const beforePos = this.position;
+            const currentToken = this.current();
             
             // Handle continuation
             if (this.check(TokenType.CONTINUATION)) {
                 this.advance();
+                // A trailing comment sits between the marker and the newline:
+                //     RATE(W)=100,   & $ BL conditions
+                //                    COMP(M)=...
+                while (this.check(TokenType.COMMENT)) this.advance();
                 this.consumeNewlines();
+                while (this.check(TokenType.COMMENT)) this.advance();
                 continue;
             }
 
-            // UID=value
+            // End of this unit operation if we hit a NEWLINE and the next line isn't a continuation
+            if (this.check(TokenType.NEWLINE)) {
+                this.advance(); // Skip NEWLINE
+                
+                // Check if the next line continues this unit operation
+                if (this.isAtEnd()) {
+                    break;
+                }
+                if (this.check(TokenType.FEED) ||
+                    this.check(TokenType.PROD) ||
+                    this.check(TokenType.PRODUCT) ||
+                    this.isProductStatementKeyword() ||
+                    this.isUnitSubStatementKeyword()) {
+                    continue;
+                } else {
+                    // Not a continuation, we're done with this unit operation
+                    break;
+                }
+            }
+
+            // UID value (supports both UID=F-1 and UID F-1)
             if (this.check(TokenType.UID)) {
                 this.advance();
-                if (this.consume(TokenType.EQUALS)) {
+                if (this.check(TokenType.EQUALS)) {
+                    this.advance();
+                    uid = this.parseIdentifier();
+                } else if (this.check(TokenType.IDENTIFIER)) {
+                    // Handle UID value format (no equals sign)
                     uid = this.parseIdentifier();
                 }
             }
-            // FEED stream
-            else if (this.check(TokenType.FEED)) {
+            // NAME=... is free text and must not be read as a stream list
+            else if (this.check(TokenType.NAME)) {
                 this.advance();
-                const stream = this.parseStreamReference();
-                if (stream) feedStreams.push(stream);
+                if (this.check(TokenType.EQUALS)) {
+                    this.advance();
+                }
+                // Consume the description up to the next comma or end of line.
+                while (!this.isAtEnd() &&
+                       !this.check(TokenType.COMMA) &&
+                       !this.check(TokenType.NEWLINE) &&
+                       !this.check(TokenType.CONTINUATION)) {
+                    this.advance();
+                }
             }
-            // PROD stream1, stream2
-            else if (this.check(TokenType.PROD) || this.check(TokenType.PRODUCT)) {
+            // FEED stream1, stream2, ... (may span continuation lines)
+            else if (this.check(TokenType.FEED)) {
                 this.advance();
                 do {
                     const stream = this.parseStreamReference();
+                    if (stream) feedStreams.push(stream);
+                } while (this.consumeStreamListSeparator());
+            }
+            // PROD stream1, stream2 (may span continuation lines)
+            else if (this.check(TokenType.PROD) || this.check(TokenType.PRODUCT)) {
+                this.advance();
+                do {
+                    // `PRODUCT OVHD(W)=SOVD, BTMS=SBOT` — the product statement
+                    // keyword follows PRODUCT rather than starting the line.
+                    if (this.isProductStatementKeyword()) {
+                        this.advance();
+                        this.consumeBasisQualifier();
+                        this.consume(TokenType.EQUALS);
+                    }
+                    const stream = this.parseStreamReference();
                     if (stream) productStreams.push(stream);
-                } while (this.consume(TokenType.COMMA));
+                } while (this.consumeStreamListSeparator());
+            }
+            // OVHD / BTMS / LDRAW / VDRAW are product streams too
+            else if (this.isProductStatementKeyword()) {
+                this.advance();
+                this.consumeBasisQualifier();
+                // `OVHD(W) =SOVD` — the `=` may follow the qualifier.
+                this.consume(TokenType.EQUALS);
+                do {
+                    const stream = this.parseStreamReference();
+                    if (stream) productStreams.push(stream);
+                } while (this.consumeStreamListSeparator());
+            }
+            // Heat-exchanger side statements:
+            //     HOT  FEED=HHPL M=HFXO
+            //     COLD FEED=FPOU M=FHXO
+            // `FEED=` is the side inlet and `M=` is the side outlet.
+            else if (this.isHxSideStatement()) {
+                this.advance(); // HOT / COLD
+                while (this.isHxSideKey() && this.checkNext(TokenType.EQUALS)) {
+                    const key = this.current().value.toUpperCase();
+                    this.advance(); // key
+                    this.advance(); // '='
+                    const stream = this.parseStreamReference();
+                    if (stream) {
+                        if (key === 'FEED') feedStreams.push(stream);
+                        else if (key === 'M' || key === 'V' || key === 'L') productStreams.push(stream);
+                    }
+                    this.consume(TokenType.COMMA);
+                }
             }
             // Parameter=value
             else {
@@ -233,8 +385,6 @@ export class Parser {
                 this.advance(); // Force advance
             }
         }
-
-        this.consumeNewlines();
 
         return {
             type: 'UnitOperation',
@@ -270,18 +420,42 @@ export class Parser {
 
         const components: ComponentNode[] = [];
 
-        // Parse components separated by commas
+        // `LIBID 1,H2O/2,H2` — the leading number is the first component's
+        // library ID, not a header, so it is parsed as part of the list.
+
+        // Parse components separated by commas.
+        //
+        // The list ends at `BANK=`, which is a separate statement that often
+        // sits on the same line:
+        //
+        //   LIBID 1,H2O/2,H2/.../29,NC20, &
+        //         BANK=SIMSCI,PROCESS,SHLB=NONE
         while (!this.isAtEnd() && !this.check(TokenType.NEWLINE)) {
             if (this.check(TokenType.CONTINUATION)) {
                 this.advance();
+                // A trailing comment sits between the marker and the newline:
+                //     RATE(W)=100,   & $ BL conditions
+                //                    COMP(M)=...
+                while (this.check(TokenType.COMMENT)) this.advance();
                 this.consumeNewlines();
+                while (this.check(TokenType.COMMENT)) this.advance();
                 continue;
             }
+
+            // `BANK=` terminates the component list.
+            if (this.check(TokenType.BANK)) break;
 
             const component = this.parseComponent();
             if (component) components.push(component);
 
-            if (!this.consume(TokenType.COMMA)) break;
+            // A comma separates components, but the list may also continue
+            // straight into a continuation marker or a slash:
+            //     .../10,NC4/&
+            //         11,IC5/12,NC5/...
+            if (this.consume(TokenType.COMMA)) continue;
+            if (this.consume(TokenType.SLASH)) continue;
+            if (this.check(TokenType.CONTINUATION)) continue;
+            break;
         }
 
         this.consumeNewlines();
@@ -296,23 +470,51 @@ export class Parser {
     }
 
     /**
-     * Parse a component (e.g., C1/2, METHANE)
+     * Parse a component.
+     *
+     * PRO/II writes the list as `libid,NAME/libid,NAME/...`, so a component
+     * can appear in three shapes:
+     *
+     *   1,H2O      libid then name, comma separated
+     *   H2O/2      name then libid, slash separated
+     *   NC4        name only (the libid belongs to the next entry)
      */
     private parseComponent(): ComponentNode | null {
         const startLine = this.getCurrentLine();
 
         if (this.check(TokenType.NUMBER)) {
-            // LIBID number
+            // `1,H2O` — libid, then the name after a comma.
             const libid = this.parseNumber();
-            this.consume(TokenType.SLASH);
-            const identifier = this.current().value;
-            this.advance();
+
+            if (this.consume(TokenType.SLASH)) {
+                const identifier = this.current().value;
+                this.advance();
+                return {
+                    type: 'Component',
+                    startLine,
+                    endLine: this.getCurrentLine(),
+                    identifier,
+                    libid
+                };
+            }
+
+            if (this.consume(TokenType.COMMA) && this.check(TokenType.IDENTIFIER)) {
+                const identifier = this.current().value;
+                this.advance();
+                return {
+                    type: 'Component',
+                    startLine,
+                    endLine: this.getCurrentLine(),
+                    identifier,
+                    libid
+                };
+            }
 
             return {
                 type: 'Component',
                 startLine,
                 endLine: this.getCurrentLine(),
-                identifier,
+                identifier: '',
                 libid
             };
         } else if (this.check(TokenType.IDENTIFIER)) {
@@ -339,63 +541,231 @@ export class Parser {
     }
 
     /**
-     * Parse a stream data statement (PROP DATA, COMP DATA)
+     * Parse a stream data statement.
+     *
+     * Handles the property statements that name a stream:
+     *
+     *   PROP STRM=FOSF, TEMP=55, PRES=16.5
+     *   PROPERTY STRM=UCOF, TEMP=60
+     *   TBP STRM=FOSF, DATA=0.5, 135
+     *   SPGR STRM=FOSF, AVERAGE=0.847
+     *   MW STRM=UCOF, AVERAGE=874
+     *   LIGHTEND STRM=UCOF, RATE(W)=550E-4
+     *
+     * `READ`, `OUTPUT` and `FORMAT` carry no stream properties and are skipped.
      */
     private parseStreamStatement(): StreamDataNode | null {
         const startLine = this.getCurrentLine();
         let statementType: 'PROP' | 'COMP';
-
-        if (this.check(TokenType.PROP)) {
+        // Handle two formats:
+        // Format 1: S1 PROP(IN)  - stream name first
+        // Format 2: PROP DATA = S1, ... - old format
+        
+        if (this.check(TokenType.IDENTIFIER)) {
+            // Format: S1 PROP(IN)
+            const streamName = this.parseIdentifier();
+            
+            if (this.check(TokenType.PROP)) {
+                statementType = 'PROP';
+                this.advance();
+            } else if (this.check(TokenType.COMP)) {
+                statementType = 'COMP';
+                this.advance();
+            } else {
+                this.advanceLine();
+                return null;
+            }            
+            const parameters: ParameterNode[] = [];
+            
+            // Parse any parenthesized content like PROP(IN)
+            if (this.check(TokenType.LPAREN)) {
+                this.advance();
+                while (!this.isAtEnd() && !this.check(TokenType.RPAREN)) {
+                    this.advance();
+                }
+                if (this.check(TokenType.RPAREN)) {
+                    this.advance();
+                }
+            }
+            
+            // Parse any trailing parameters
+            while (!this.isAtEnd() && !this.check(TokenType.NEWLINE)) {
+                if (this.check(TokenType.CONTINUATION)) {
+                    this.advance();
+                    this.consumeNewlines();
+                    continue;
+                }
+                const param = this.parseParameter();
+                if (param) parameters.push(param);
+                if (!this.consume(TokenType.COMMA)) break;
+            }
+            
+            this.consumeNewlines();
+            
+            return {
+                type: 'StreamData',
+                statementType,
+                startLine,
+                endLine: this.getCurrentLine(),
+                streamName,
+                dataType: '',
+                parameters
+            };
+        } else if (this.check(TokenType.PROP) ||
+                   this.check(TokenType.PROPERTY) ||
+                   this.check(TokenType.TBP) ||
+                   this.check(TokenType.SPGR) ||
+                   this.check(TokenType.MW) ||
+                   this.check(TokenType.LIGHTEND)) {
+            // Format: PROP STRM=S1, ... or PROP DATA = S1, ...
             statementType = 'PROP';
+            const keyword = this.current().value.toUpperCase();
+            this.advance();
+            
+            let dataType = '';
+            if (this.check(TokenType.DATA)) {
+                dataType = 'DATA';
+                this.advance();
+            } else if (this.check(TokenType.RATE)) {
+                dataType = 'RATE';
+                this.advance();
+            }
+            
+            // `PROP STRM=FOSF` names the stream after STRM=, not the keyword.
+            if (this.check(TokenType.IDENTIFIER) && this.current().value.toUpperCase() === 'STRM') {
+                this.advance();
+            }
+            
+            this.consume(TokenType.EQUALS);
+            const streamName = this.parseIdentifier();
+            this.consume(TokenType.COMMA);
+            
+            const parameters: ParameterNode[] = [];
+            while (!this.isAtEnd() && !this.check(TokenType.NEWLINE)) {
+                if (this.check(TokenType.CONTINUATION)) {
+                    this.advance();
+                    // A trailing comment sits between the marker and the newline:
+                    //     RATE(W)=100,   & $ BL conditions
+                    //                    COMP(M)=...
+                    while (this.check(TokenType.COMMENT)) this.advance();
+                    this.consumeNewlines();
+                    while (this.check(TokenType.COMMENT)) this.advance();
+                    continue;
+                }
+                const param = this.parseParameter();
+                if (param) parameters.push(param);
+                else break;
+                this.skipTrailerFlags();
+                if (this.consume(TokenType.COMMA)) continue;
+                if (this.check(TokenType.CONTINUATION)) continue;
+                if (this.canStartParameter()) continue;
+                break;
+            }
+            
+            this.consumeNewlines();
+            
+            return {
+                type: 'StreamData',
+                statementType,
+                keyword,
+                startLine,
+                endLine: this.getCurrentLine(),
+                streamName,
+                dataType,
+                parameters
+            };
         } else if (this.check(TokenType.COMP)) {
+            // `COMP(M)=` / `COMP(WT)=` are composition parameters belonging to
+            // the preceding statement, not a new stream-data statement.
+            if (this.checkNext(TokenType.LPAREN)) {
+                this.advanceLine();
+                return null;
+            }
+
+            // Format: COMP STRM=S1, ... or COMP DATA = S1, ...
             statementType = 'COMP';
+            this.advance();
+            
+            let dataType = '';
+            if (this.check(TokenType.DATA)) {
+                dataType = 'DATA';
+                this.advance();
+            }
+            
+            // `COMP STRM=FOSF` names the stream after STRM=, not the keyword.
+            if (this.check(TokenType.IDENTIFIER) && this.current().value.toUpperCase() === 'STRM') {
+                this.advance();
+            }
+            
+            this.consume(TokenType.EQUALS);
+
+            // `COMP= &` continues on the next line; there is no stream name
+            // here, so the values belong to the preceding statement.
+            if (this.check(TokenType.CONTINUATION) || this.check(TokenType.NEWLINE) || this.isAtEnd()) {
+                this.advanceLine();
+                return null;
+            }
+
+            // `COMP= 1, 0.4963 / 2, 0.4808 / ...` — a bare composition list
+            // with no stream name. The manual (p. 525) writes it as
+            // `COMP(M)= 1, value / 2, value / ..., NORMALIZE`.
+            if (this.check(TokenType.NUMBER)) {
+                const parameters: ParameterNode[] = [];
+                const value = this.parseCompositionList();
+                if (value) {
+                    parameters.push({
+                        type: 'Parameter',
+                        startLine,
+                        endLine: this.getCurrentLine(),
+                        name: { type: 'Identifier', startLine, endLine: startLine, name: 'COMP' },
+                        value
+                    });
+                }
+                this.consumeNewlines();
+                return {
+                    type: 'StreamData',
+                    statementType,
+                    keyword: 'COMP',
+                    startLine,
+                    endLine: this.getCurrentLine(),
+                    streamName: { type: 'Identifier', startLine, endLine: startLine, name: '' },
+                    dataType,
+                    parameters
+                };
+            }
+
+            const streamName = this.parseIdentifier();
+            this.consume(TokenType.COMMA);
+            
+            const parameters: ParameterNode[] = [];
+            while (!this.isAtEnd() && !this.check(TokenType.NEWLINE)) {
+                if (this.check(TokenType.CONTINUATION)) {
+                    this.advance();
+                    this.consumeNewlines();
+                    continue;
+                }
+                const param = this.parseParameter();
+                if (param) parameters.push(param);
+                if (this.consume(TokenType.COMMA)) continue;
+                if (this.canStartParameter()) continue;
+                break;
+            }
+            
+            this.consumeNewlines();
+            
+            return {
+                type: 'StreamData',
+                statementType,
+                startLine,
+                endLine: this.getCurrentLine(),
+                streamName,
+                dataType,
+                parameters
+            };
         } else {
             this.advanceLine();
             return null;
         }
-
-        this.advance(); // PROP or COMP
-
-        let dataType = '';
-        if (this.check(TokenType.DATA)) {
-            dataType = 'DATA';
-            this.advance();
-        } else if (this.check(TokenType.RATE)) {
-            dataType = 'RATE';
-            this.advance();
-        }
-
-        this.consume(TokenType.EQUALS);
-
-        const streamName = this.parseIdentifier();
-        this.consume(TokenType.COMMA);
-
-        const parameters: ParameterNode[] = [];
-
-        while (!this.isAtEnd() && !this.check(TokenType.NEWLINE)) {
-            if (this.check(TokenType.CONTINUATION)) {
-                this.advance();
-                this.consumeNewlines();
-                continue;
-            }
-
-            const param = this.parseParameter();
-            if (param) parameters.push(param);
-
-            if (!this.consume(TokenType.COMMA)) break;
-        }
-
-        this.consumeNewlines();
-
-        return {
-            type: 'StreamData',
-            statementType,
-            startLine,
-            endLine: this.getCurrentLine(),
-            streamName,
-            dataType,
-            parameters
-        };
     }
 
     /**
@@ -428,14 +798,25 @@ export class Parser {
         while (!this.isAtEnd() && !this.check(TokenType.NEWLINE)) {
             if (this.check(TokenType.CONTINUATION)) {
                 this.advance();
+                // A trailing comment sits between the marker and the newline:
+                //     RATE(W)=100,   & $ BL conditions
+                //                    COMP(M)=...
+                while (this.check(TokenType.COMMENT)) this.advance();
                 this.consumeNewlines();
+                while (this.check(TokenType.COMMENT)) this.advance();
                 continue;
             }
 
             const param = this.parseParameter();
             if (param) parameters.push(param);
 
-            if (!this.consume(TokenType.COMMA)) break;
+            // A comma normally separates parameters, but two assignments may
+            // simply abut:
+            //     RATE(W)=1E-6 COMP(M)=1,100      $ NNF
+            this.skipTrailerFlags();
+            if (this.consume(TokenType.COMMA)) continue;
+            if (this.canStartParameter()) continue;
+            break;
         }
 
         this.consumeNewlines();
@@ -484,6 +865,16 @@ export class Parser {
 
     /**
      * Parse a parameter (NAME=VALUE)
+     *
+     * PRO/II allows a basis qualifier between the name and the `=`:
+     *
+     *   RATE(W)=100        mass rate
+     *   RATE(W,TM/D)=100   mass rate in tonnes per day
+     *   COMP(M)=1,100      molar composition
+     *   PRES(BAR)=16.5     pressure in bar
+     *
+     * The qualifier is recorded on the parameter so callers can tell a mass
+     * rate from a molar one.
      */
     private parseParameter(): ParameterNode | null {
         const startLine = this.getCurrentLine();
@@ -493,6 +884,12 @@ export class Parser {
         }
 
         const name = this.parseIdentifier();
+
+        // Optional basis qualifier: `(W)`, `(W,TM/D)`, `(M)`.
+        let qualifier: string | undefined;
+        if (this.check(TokenType.LPAREN)) {
+            qualifier = this.consumeParameterQualifier();
+        }
 
         if (!this.consume(TokenType.EQUALS)) {
             return null;
@@ -505,7 +902,81 @@ export class Parser {
             startLine,
             endLine: this.getCurrentLine(),
             name,
-            value
+            value,
+            qualifier
+        };
+    }
+
+    /**
+     * Consume a parenthesised basis qualifier and return its text.
+     *
+     * `(W,TM/D)` → `W,TM/D`
+     */
+    private consumeParameterQualifier(): string | undefined {
+        if (!this.check(TokenType.LPAREN)) return undefined;
+
+        this.advance(); // '('
+        const parts: string[] = [];
+
+        let guard = 0;
+        while (!this.isAtEnd() && !this.check(TokenType.RPAREN) && ++guard < 50) {
+            parts.push(this.current().value);
+            this.advance();
+        }
+        if (this.check(TokenType.RPAREN)) this.advance();
+
+        return parts.join('');
+    }
+
+    /**
+     * Parse a bare composition list.
+     *
+     * The manual (p. 525) writes stream composition as:
+     *
+     *   COMP(M)= 1, 0.4963 / 2, 0.4808 / 3, 0.029 / 4, 0.0001, NORMALIZE
+     *
+     * Index/value pairs separated by `/`, optionally ending in `NORMALIZE`.
+     * The list may continue across `&` lines.
+     */
+    private parseCompositionList(): ListNode | null {
+        const startLine = this.getCurrentLine();
+        const values: ValueNode[] = [];
+
+        let guard = 0;
+        while (!this.isAtEnd() && ++guard < 5000) {
+            if (this.check(TokenType.CONTINUATION)) {
+                this.advance();
+                while (this.check(TokenType.COMMENT)) this.advance();
+                this.consumeNewlines();
+                while (this.check(TokenType.COMMENT)) this.advance();
+                continue;
+            }
+
+            if (this.check(TokenType.NEWLINE)) break;
+
+            if (this.check(TokenType.NUMBER)) {
+                values.push(this.parseNumber());
+            } else if (this.check(TokenType.IDENTIFIER)) {
+                // `NORMALIZE` and similar trailing flags.
+                values.push(this.parseIdentifier());
+            } else {
+                break;
+            }
+
+            // `/` separates pairs; `,` separates index from value.
+            if (this.consume(TokenType.SLASH)) continue;
+            if (this.consume(TokenType.COMMA)) continue;
+            break;
+        }
+
+        if (values.length === 0) return null;
+
+        return {
+            type: 'List',
+            startLine,
+            endLine: this.getCurrentLine(),
+            values,
+            separator: '/'
         };
     }
 
@@ -513,6 +984,13 @@ export class Parser {
      * Parse a value (number, identifier, string, or list)
      */
     private parseValue(): ValueNode {
+        // The value itself may sit on the next line:
+        //     PROP STRM=RGCI, TEMP=56.7, PRES=44, &
+        //          COMP= &
+        //          1, 5.9E-02 / 2, 13.2 / ...
+        // Without crossing the marker the value would be the `&` token.
+        this.skipContinuations();
+
         // Check for list (comma or slash separated)
         if (this.isListStart()) {
             return this.parseList();
@@ -526,6 +1004,54 @@ export class Parser {
         } else {
             return this.parseIdentifier();
         }
+    }
+
+    /**
+     * True when the value starting here is a genuine list.
+     *
+     * A single number followed by a comma is *not* a list — the comma
+     * separates parameters:
+     *
+     *   TEMP=55, PRES=16.5     ← two parameters, not a list
+     *   COMP=1,100             ← a list
+     *
+     * The distinction matters because a `List` value is not a `Number`, so
+     * treating `TEMP=55` as a list silently discards the temperature.
+     */
+    private isListStart(): boolean {
+        if (!this.check(TokenType.NUMBER) && !this.check(TokenType.IDENTIFIER)) {
+            return false;
+        }
+
+        const next = this.peek();
+        if (next === null) return false;
+
+        // A slash always introduces a list (`1,15,1 / 17,999,1`).
+        if (next.type === TokenType.SLASH) return true;
+
+        if (next.type !== TokenType.COMMA) return false;
+
+        // `NAME=value,` is a list only when another value follows the comma.
+        // `TEMP=55, PRES=16.5` has a parameter name after it, so it is not.
+        const after = this.peekAt(2);
+        if (after === null) return false;
+
+        if (after.type === TokenType.NUMBER) return true;
+
+        // `COMP=1, NORM` — an identifier after the comma is a list element
+        // only when it is not a parameter assignment and not a trailer flag
+        // such as `NORM`, which closes a specification:
+        //     RATE(W)=25, NORM                &
+        //     COMP(M)= 2, 96.0
+        if (after.type === TokenType.IDENTIFIER) {
+            if (TRAILING_FLAGS.has(String(after.value || '').toUpperCase())) {
+                return false;
+            }
+            const afterNext = this.peekAt(3);
+            return afterNext === null || afterNext.type !== TokenType.EQUALS;
+        }
+
+        return false;
     }
 
     /**
@@ -548,17 +1074,36 @@ export class Parser {
             separator = '/';
         }
 
-        // Parse remaining values
-        while (this.check(TokenType.COMMA) || this.check(TokenType.SLASH)) {
-            this.advance(); // separator
+        // Parse remaining values, crossing `&` continuations:
+        //     COMP(M)= 1, 0.5 /& $ note
+        //              2, 0.3
+        let guard = 0;
+        while (++guard < 5000) {
+            // A separator may be followed by a continuation marker, and a
+            // continuation may be followed by the next value.
+            if (this.check(TokenType.CONTINUATION)) {
+                this.advance();
+                while (this.check(TokenType.COMMENT)) this.advance();
+                this.consumeNewlines();
+                while (this.check(TokenType.COMMENT)) this.advance();
+                continue;
+            }
+
+            if (this.check(TokenType.COMMA) || this.check(TokenType.SLASH)) {
+                this.advance(); // separator
+                continue;
+            }
 
             if (this.check(TokenType.NUMBER)) {
                 values.push(this.parseNumber());
-            } else if (this.check(TokenType.IDENTIFIER)) {
-                values.push(this.parseIdentifier());
-            } else {
-                break;
+                continue;
             }
+            if (this.check(TokenType.IDENTIFIER)) {
+                values.push(this.parseIdentifier());
+                continue;
+            }
+
+            break;
         }
 
         return {
@@ -572,24 +1117,55 @@ export class Parser {
 
     /**
      * Parse a stream reference
+     * Stream names can be identifiers or keywords (e.g., FEED, VAPOR)
      */
     private parseStreamReference(): StreamReferenceNode | null {
         const startLine = this.getCurrentLine();
 
-        if (!this.check(TokenType.IDENTIFIER)) {
+        if (this.isAtEnd()) {
             return null;
         }
 
-        const streamName = this.parseIdentifier();
         let streamType: string | undefined;
 
-        // Check for stream type (V, L, VAPOR, LIQUID)
-        if (this.consume(TokenType.COMMA)) {
-            if (this.check(TokenType.IDENTIFIER)) {
-                streamType = this.current().value.toUpperCase();
-                this.advance();
+        // Handle product stream selectors like M=STREAM, V=STREAM, L=STREAM, W=STREAM.
+        if (this.check(TokenType.IDENTIFIER) && this.checkNext(TokenType.EQUALS)) {
+            streamType = this.current().value.toUpperCase();
+            this.advance(); // selector
+            this.advance(); // '='
+            if (this.isAtEnd()) {
+                return null;
             }
         }
+
+        if (this.check(TokenType.COMMA) || this.check(TokenType.NEWLINE) || this.check(TokenType.CONTINUATION)) {
+            return null;
+        }
+
+        // Only a name can be a stream. Punctuation such as `=` (from
+        // `HOT FEED=HHPL`) must never be registered as a stream name, but a
+        // name that happens to collide with a lexer keyword (FEED, TEMP, ...)
+        // is still a valid stream reference.
+        if (this.isPunctuation(this.current().type)) {
+            return null;
+        }
+
+        // A decimal number in a FEED/PROD list is a rate or fraction, not a
+        // stream name (e.g. `FEED FOSL,1.0`). Integer tokens are still valid
+        // stream names in PRO/II, so only decimals are rejected here.
+        if (this.check(TokenType.NUMBER) && /[.eE]/.test(this.current().value)) {
+            return null;
+        }
+
+        const streamNameValue = this.current().value;
+        this.advance();
+
+        const streamName: IdentifierNode = {
+            type: 'Identifier',
+            name: streamNameValue.toUpperCase(),
+            startLine,
+            endLine: this.getCurrentLine()
+        };
 
         return {
             type: 'StreamReference',
@@ -671,6 +1247,13 @@ export class Parser {
         return this.tokens[this.position + 1];
     }
 
+    /** Look ahead `offset` tokens from the current position. */
+    private peekAt(offset: number): Token | null {
+        const index = this.position + offset;
+        if (index >= this.tokens.length) return null;
+        return this.tokens[index];
+    }
+
     private check(type: TokenType): boolean {
         if (this.isAtEnd()) return false;
         return this.current().type === type;
@@ -699,10 +1282,135 @@ export class Parser {
         return false;
     }
 
+    /**
+     * True when the current position looks like the start of a parameter
+     * assignment: `NAME=` or `NAME(qual)=`.
+     *
+     * Lets two assignments abut without a comma:
+     *     RATE(W)=1E-6 COMP(M)=1,100      $ NNF
+     */
+    private canStartParameter(): boolean {
+        if (this.isAtEnd()) return false;
+
+        if (!this.check(TokenType.IDENTIFIER) && !this.isParameterKeyword(this.current().type)) {
+            return false;
+        }
+
+        let offset = 1;
+        if (this.peekAt(offset)?.type === TokenType.LPAREN) {
+            // Skip to the matching `)`.
+            let depth = 0;
+            let guard = 0;
+            while (++guard < 100) {
+                const t = this.peekAt(offset);
+                if (t === null) return false;
+                if (t.type === TokenType.LPAREN) depth++;
+                else if (t.type === TokenType.RPAREN) {
+                    depth--;
+                    if (depth === 0) { offset++; break; }
+                }
+                offset++;
+            }
+        }
+
+        return this.peekAt(offset)?.type === TokenType.EQUALS;
+    }
+
+    /**
+     * Skip a specification trailer flag such as `NORM`.
+     *
+     *   RATE(W)=25, NORM            &
+     *   COMP(M)= 2, 96.0
+     *
+     * `NORM` is not a parameter and not a list element; it closes the value.
+     */
+    private skipTrailerFlags(): void {
+        let guard = 0;
+        while (++guard < 20) {
+            if (!this.check(TokenType.COMMA)) return;
+            const next = this.peek();
+            if (next === null || next.type !== TokenType.IDENTIFIER) return;
+            if (!TRAILING_FLAGS.has(String(next.value || '').toUpperCase())) return;
+            this.advance(); // `,`
+            this.advance(); // the flag
+        }
+    }
+
     private consumeNewlines(): void {
         while (this.check(TokenType.NEWLINE)) {
             this.advance();
         }
+    }
+
+    /**
+     * Skip a continuation marker and the newline it crosses.
+     *
+     * Used where a value or operand legitimately starts on the next line:
+     *
+     *   COMP= &
+     *   1, 0.4963 / 2, 0.4808
+     */
+    private skipContinuations(): void {
+        let guard = 0;
+        while (++guard < 1000) {
+            while (this.check(TokenType.COMMENT)) this.advance();
+            if (!this.check(TokenType.CONTINUATION) && !this.check(TokenType.SLASH)) break;
+            // A bare `/` at this position is a separator, not a continuation
+            // marker, so only consume it when a `&` follows on the line.
+            if (this.check(TokenType.SLASH) && !this.checkNext(TokenType.CONTINUATION)) break;
+            if (this.check(TokenType.SLASH)) this.advance();
+            this.advance(); // `&`
+            while (this.check(TokenType.COMMENT)) this.advance();
+            this.consumeNewlines();
+        }
+        while (this.check(TokenType.COMMENT)) this.advance();
+    }
+
+    /**
+     * Consume the separator between stream names in a FEED/PROD list.
+     *
+     * Handles the common PRO/II layouts where a list is split across lines and
+     * where a stream carries a rate or fraction:
+     *
+     *   FEED      FOSE,                     & $ Fossil effluent
+     *             UCOE,                     & $ UCO effluent
+     *             EX70                        $ Treat gas
+     *
+     *   FEED      SFEE,1                   /& $ Liquid feed
+     *             LPS, 8                      $ Stripping steam to bottom
+     *
+     * Returns true when another stream name follows.
+     */
+    private consumeStreamListSeparator(): boolean {
+        // `,` separates plain names; `/` separates stream/rate pairs.
+        const hadComma = this.consume(TokenType.COMMA);
+        const hadSlash = this.consume(TokenType.SLASH);
+        if (!hadComma && !hadSlash) {
+            return false;
+        }
+
+        // An optional rate or fraction follows the stream name: `FEED SFEE,1`.
+        if (this.check(TokenType.NUMBER)) {
+            this.advance();
+            // `FEED A,1, B` — a comma after a rate starts the next name.
+            this.consume(TokenType.COMMA);
+        }
+
+        // Skip a trailing continuation marker (`&` or `/&`) and its newline.
+        let crossedContinuation = false;
+        while (this.check(TokenType.SLASH) ||
+               this.check(TokenType.CONTINUATION) ||
+               this.check(TokenType.COMMENT)) {
+            if (this.check(TokenType.CONTINUATION)) crossedContinuation = true;
+            this.advance();
+        }
+        if (crossedContinuation) {
+            this.consumeNewlines();
+            while (this.check(TokenType.COMMENT)) this.advance();
+        }
+
+        // A list only continues if a name is actually present.
+        return this.check(TokenType.IDENTIFIER);
     }
 
     private skipWhitespaceAndComments(): void {
@@ -715,7 +1423,6 @@ export class Parser {
         let safety = 0;
         while (!this.isAtEnd() && !this.check(TokenType.NEWLINE)) {
             if (++safety > 1000) {
-                console.log(`advanceLine: Safety limit hit, forcing to end of line`);
                 break;
             }
             this.advance();
@@ -733,8 +1440,74 @@ export class Parser {
         return this.current().line;
     }
 
-    private isUnitOperationType(type: TokenType): boolean {
-        return type === TokenType.FLASH ||
+    /**
+     * True when the current token starts a product-stream statement
+     * (OVHD, BTMS, LDRAW, VDRAW, ...).
+     */
+    private isProductStatementKeyword(): boolean {
+        if (!this.check(TokenType.IDENTIFIER)) return false;
+        const value = this.current().value.toUpperCase();
+        return PRODUCT_STATEMENT_KEYWORDS.has(value);
+    }
+
+    /**
+     * True when the current token is a unit-operation sub-statement keyword
+     * (PARAMETER, OPER, SPEC, ...) that keeps the unit block open.
+     */
+    private isUnitSubStatementKeyword(): boolean {
+        if (!this.check(TokenType.IDENTIFIER)) return false;
+        return UNIT_SUB_STATEMENT_KEYWORDS.has(this.current().value.toUpperCase());
+    }
+
+    /**
+     * True for tokens that can never be a stream name: punctuation, operators
+     * and structural markers.
+     */
+    private isPunctuation(type: TokenType): boolean {
+        return type === TokenType.EQUALS ||
+            type === TokenType.COMMA ||
+            type === TokenType.SLASH ||
+            type === TokenType.LPAREN ||
+            type === TokenType.RPAREN ||
+            type === TokenType.CONTINUATION ||
+            type === TokenType.NEWLINE ||
+            type === TokenType.COMMENT ||
+            type === TokenType.EOF ||
+            type === TokenType.UNKNOWN;
+    }
+
+    /**
+     * True when the current token is a heat-exchanger side statement
+     * (`HOT` or `COLD`), which carries the side's inlet and outlet streams.
+     */
+    private isHxSideStatement(): boolean {
+        if (!this.check(TokenType.IDENTIFIER)) return false;
+        const value = this.current().value.toUpperCase();
+        return value === 'HOT' || value === 'COLD';
+    }
+
+    /**
+     * True when the current token can be a key in a HOT/COLD side statement.
+     * `FEED` is a lexer keyword, so it is not an IDENTIFIER token.
+     */
+    private isHxSideKey(): boolean {
+        return this.check(TokenType.IDENTIFIER) || this.check(TokenType.FEED);
+    }
+
+    /**
+     * Consume an optional basis qualifier such as `(W)` or `(M,WT)` that
+     * follows a product statement keyword, e.g. `OVHD(W)=SOVD`.
+     */
+    private consumeBasisQualifier(): void {
+        if (!this.check(TokenType.LPAREN)) return;
+        let guard = 0;
+        while (!this.isAtEnd() && !this.check(TokenType.RPAREN) && ++guard < 50) {
+            this.advance();
+        }
+        if (this.check(TokenType.RPAREN)) this.advance();
+    }
+
+    private isUnitOperationType(type: TokenType): boolean {        return type === TokenType.FLASH ||
                type === TokenType.COLUMN ||
                type === TokenType.HCURVE ||
                type === TokenType.HX ||
@@ -744,20 +1517,31 @@ export class Parser {
                type === TokenType.SPLITTER ||
                type === TokenType.VALVE ||
                type === TokenType.REACTOR ||
+               type === TokenType.EQUIREACTOR ||
                type === TokenType.CALCULATOR ||
-               type === TokenType.STCALC;
+               type === TokenType.STCALC ||
+               type === TokenType.CALC ||
+               type === TokenType.CONTROLLER ||
+               type === TokenType.PIPE;
     }
 
     private isParameterKeyword(type: TokenType): boolean {
         return type === TokenType.TEMP ||
                type === TokenType.PRES ||
                type === TokenType.RATE ||
+               type === TokenType.COMP ||
                type === TokenType.TYPE ||
                type === TokenType.INPUT ||
                type === TokenType.RESULT;
     }
 
     private isNextSection(): boolean {
+        // Section headers start at column 1 (no leading whitespace). An
+        // indented `PRINT` is a unit-operation sub-statement, not a section:
+        //     PRINT       INPUT=COMPONENT,STRM=NONE   ← section header
+        //         PRINT     PROPTABLE=PART            ← sub-statement
+        if (!this.isAtColumnZero()) return false;
+
         return (this.check(TokenType.COMPONENT) && this.checkNext(TokenType.DATA)) ||
                (this.check(TokenType.STREAM) && this.checkNext(TokenType.DATA)) ||
                (this.check(TokenType.THERMODYNAMIC) && this.checkNext(TokenType.DATA)) ||
@@ -765,13 +1549,9 @@ export class Parser {
                this.check(TokenType.PRINT);
     }
 
-    private isListStart(): boolean {
-        // Check if we have multiple values separated by comma or slash
-        if (!this.check(TokenType.NUMBER) && !this.check(TokenType.IDENTIFIER)) {
-            return false;
-        }
-
-        const next = this.peek();
-        return next !== null && (next.type === TokenType.COMMA || next.type === TokenType.SLASH);
+    /** True when the current token starts at column 1 (no leading whitespace). */
+    private isAtColumnZero(): boolean {
+        if (this.isAtEnd()) return false;
+        return this.current().column === 1;
     }
 }
