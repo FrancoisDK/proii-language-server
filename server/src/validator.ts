@@ -28,6 +28,7 @@ import { SymbolTable, SymbolKind } from './symbolTable';
 import { UNIT_OPERATIONS } from './data/unitOperations';
 import { analyseFlowsheet, FlowsheetOptions } from './flowsheetGraph';
 import { scanDocument, stripComment } from './statementScanner';
+import { findReadReferences, resolveReadName } from './readStatement';
 
 /**
  * Unit operation keywords recognised by PRO/II.
@@ -166,6 +167,7 @@ export class Validator {
     private ast: ProgramNode;
     private symbolTable: SymbolTable;
     private documentText: string;
+    private documentUri: string;
     private errors: ValidationError[] = [];
     private flowsheetOptions: FlowsheetOptions;
 
@@ -173,11 +175,13 @@ export class Validator {
         ast: ProgramNode,
         symbolTable: SymbolTable,
         documentText: string = '',
-        flowsheetOptions: FlowsheetOptions = {}
+        flowsheetOptions: FlowsheetOptions = {},
+        documentUri: string = ''
     ) {
         this.ast = ast;
         this.symbolTable = symbolTable;
         this.documentText = documentText;
+        this.documentUri = documentUri;
         this.errors = [];
         this.flowsheetOptions = flowsheetOptions;
     }
@@ -197,9 +201,34 @@ export class Validator {
         this.validateUnknownStatements();
         this.validateRequiredParameters();
         this.validateComponentReferences();
+        this.validateReadStatements();
         this.validateFlowsheet();
 
         return this.errors;
+    }
+
+    /**
+     * Report a READ statement that names the input file itself.
+     *
+     * The manual (p. 35) states that the input file cannot read itself, so
+     * `READ C1.DAT` inside `C1.DAT` is an error.
+     */
+    private validateReadStatements(): void {
+        const inputName = this.documentUri.split('/').pop() || '';
+        if (!inputName) return;
+
+        for (const reference of findReadReferences(this.documentText)) {
+            const resolved = resolveReadName(reference.written, inputName);
+            if (!resolved.selfReference) continue;
+
+            this.errors.push({
+                code: 'self-referencing-read',
+                message: `READ ${reference.written} refers to the input file itself; a file cannot read itself.`,
+                line: reference.line,
+                column: reference.startCharacter,
+                severity: LocalDiagnosticSeverity.Error
+            });
+        }
     }
 
     /**
@@ -600,7 +629,8 @@ export function createValidator(
     ast: ProgramNode,
     symbolTable: SymbolTable,
     documentText: string,
-    flowsheetOptions: FlowsheetOptions = {}
+    flowsheetOptions: FlowsheetOptions = {},
+    documentUri: string = ''
 ): Validator {
-    return new Validator(ast, symbolTable, documentText, flowsheetOptions);
+    return new Validator(ast, symbolTable, documentText, flowsheetOptions, documentUri);
 }

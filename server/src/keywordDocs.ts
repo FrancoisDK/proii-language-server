@@ -168,6 +168,42 @@ export const KEYWORD_DOCS: Map<string, KeywordDoc> = new Map([
         example: 'UNIT OPERATIONS\nFLASH UID=F101\n  FEED=FEED1\n  PROD=V=VAP, L=LIQ'
     }],
     
+    ['READ', {
+        keyword: 'READ',
+        category: 'section',
+        description: 'Reads sections of data into the keyword input file from a remote data file. The sections appear in the remote file exactly as they would appear in the keyword file, and are inserted at the READ statement location. This lets a shared block of input — a component list, a set of stream properties, a whole unit operation — live in one file and be reused by many decks. File name rules (manual p. 35): any valid file name is accepted when given in full; when the extension is omitted it defaults to the input file extension (.DAT); when the prefix is omitted the input file name prefix is assumed.',
+        parameters: [],
+        syntax: 'READ filename',
+        example: 'TITLE\nREAD SOUR.DAT\nSTREAM DATA\n  PROP STREAM=1, TEMP=100, PRESSURE=100, &\n       COMP=50/25/25/25\nUNIT OPERATIONS'
+    }],
+
+    ['TITLE', {
+        keyword: 'TITLE',
+        category: 'section',
+        description: 'Always the first statement in an input file. TITLE must be the first entry on the statement; all other entries are optional. NEWFILE, OLDFILE and CASEID select the restart behaviour, and the remaining entries annotate the run.',
+        parameters: ['NEWFILE', 'OLDFILE', 'CASEID', 'PROJECT', 'PROBLEM', 'USER', 'DATE', 'SITE'],
+        syntax: 'TITLE {NEWFILE= fileid, OLDFILE= fileid, CASEID= caseid},\n      {PROJECT= text, PROBLEM= text, USER= text},\n      {DATE= text, SITE= siteid}',
+        example: 'TITLE PROJECT=U400, PROBLEM=Recycle gas compressor, USER=FDK'
+    }],
+
+    ['OUTPUT', {
+        keyword: 'OUTPUT',
+        category: 'property',
+        description: 'Requests an additional report of selected stream data. A maximum of 20 OUTPUT reports may be requested and each OUTPUT statement requests a single report. Predefined reports are available for the natural gas, oil refining and chemicals industries, or a format ID may be given to reference a user-defined FORMAT statement. FORMAT is a required entry.',
+        parameters: ['FORMAT', 'STREAMS'],
+        syntax: 'OUTPUT FORMAT= GAS or CHEMICAL or REFINE or PROPLIST or MATERIAL\n       or SHORTPROP or format-id, {STREAMS= ALL or stream_list}',
+        example: 'OUTPUT FORMAT=REFINE, STREAMS=FEED, PROD1, PROD2'
+    }],
+
+    ['FORMAT', {
+        keyword: 'FORMAT',
+        category: 'property',
+        description: 'Defines a user-defined stream component and/or property report. Up to 10 FORMAT statements are allowed per problem and they must be placed in the Stream Data Category. A FORMAT statement does not generate output by itself — the OUTPUT statement selects the groups of streams printed with each FORMAT, and one FORMAT may serve several OUTPUT reports. The user controls paging, headings and line spacing, and properties may be computed on total, liquid or vapour and wet or dry bases.',
+        parameters: ['IDNO', 'TITLE', 'LINE', 'TC', 'CPRATIO'],
+        syntax: 'FORMAT IDNO= id, TITLE= text, LINE, TC, CPRATIO',
+        example: 'FORMAT IDNO=GEN, TITLE=Stream summary, LINE, TC, CPRATIO'
+    }],
+
     ['PRINT', {
         keyword: 'PRINT',
         category: 'section',
@@ -362,6 +398,141 @@ export const KEYWORD_DOCS: Map<string, KeywordDoc> = new Map([
         example: 'PROP DATA, STREAM=FEED1, TEMP=100, PRES=50, RATE=1000'
     }],
     
+    ['TBP', {
+        keyword: 'TBP',
+        category: 'property',
+        description: 'True boiling point distillation curve for an assay stream. Supplies the percentage-distilled versus boiling-point data that PRO/II uses to characterise the fluid portion of the stream. The curve is the true boiling point at 760 mmHg; solids are not included. Must appear immediately after its PROPERTY statement and before the next PROPERTY or THERMO statement.',
+        parameters: ['DATA', 'D86', 'D1160', 'D2887', 'TEMP', 'STREAM', 'PRESSURE(MMHG)'],
+        syntax: 'TBP  STRM=sid, DATA= pct, value / pct, value / ..., D1160\n     {TEMP= K or C or R or F, STREAM=sid}, {PRESSURE(MMHG)= 760.0}',
+        example: 'TBP  STRM=UCOF, DATA= 0.5, 495 / 5, 542 / 10, 566 / 50, 607\n     {PRESSURE(MMHG)= 760.0}'
+    }],
+
+    ['COMPOSITION', {
+        keyword: 'COMPOSITION',
+        category: 'property',
+        description: 'Light-ends composition for an assay stream. Lists the light hydrocarbon components of the assay by component index and value. Every component listed must be defined in the Component Data Category.',
+        parameters: ['RATE', 'FRACTION', 'PERCENT', 'MATCH', 'NOMATCH', 'STREAM', 'NORMALIZE'],
+        syntax: 'LIGHTEND COMPOSITION(M or WT or LV or GV)= i, value / ...\n         {RATE(...)= value or FRACTION(...)= value or PERCENT(...)= value\n          or MATCH or NOMATCH}, {STREAM= sid, NORMALIZE}',
+        example: 'LIGHTEND STRM=UCOF, COMPOSITION(WT)= 1, 100, NORMALIZE'
+    }],
+
+    ['LIGHTEND', {
+        keyword: 'LIGHTEND',
+        category: 'property',
+        description: 'Light-ends data for an assay stream. Defines the light hydrocarbon components present in the assay analysis and how their amount is expressed. The COMPOSITION entry is required; all other entries are optional.',
+        parameters: ['COMPOSITION', 'RATE', 'FRACTION', 'PERCENT', 'MATCH', 'NOMATCH', 'STREAM', 'NORMALIZE'],
+        syntax: 'LIGHTEND STRM=sid, COMPOSITION(M or WT or LV or GV)= i, value / ...\n         {RATE(...)= value or FRACTION(WT or LV)= value\n          or PERCENT(WT or LV)= value or MATCH or NOMATCH},\n         {STREAM= sid, NORMALIZE}',
+        example: 'LIGHTEND STRM=UCOF, COMPOSITION(WT)= 1, 100, NORMALIZE'
+    }],
+
+    ['ASSAY', {
+        keyword: 'ASSAY',
+        category: 'property',
+        description: 'Declares the basis used by the supplied assay data on a PROPERTY statement. Either liquid volume (LV) or weight (WT) is allowed. LV is the default when the option is omitted, except when D2887 data are supplied, in which case WT is the default and only option.',
+        parameters: ['LV', 'WT'],
+        syntax: 'PROPERTY STRM=sid, ASSAY=LV or WT',
+        example: 'PROPERTY STRM=UCOF, TEMP=60, PRES=56, ASSAY=WT'
+    }],
+
+    ['SPGR', {
+        keyword: 'SPGR',
+        category: 'property',
+        description: 'Liquid gravity of the assay at 60 F (15.5 C), expressed as specific gravity. One of the gravity statements (API, SPGR or WATSONK) follows the distillation data statement after the PROPERTY statement. AVERAGE is required; DATA is optional because PRO/II generates a gravity curve from the distillation data when it is omitted.',
+        parameters: ['AVERAGE', 'DATA', 'STREAM'],
+        syntax: 'SPGR STRM=sid, AVERAGE= value, {STREAM= sid},\n     SPGR or {DATA= pct, value / pct, value / pct, value / ...}',
+        example: 'SPGR STRM=FOSF, AVERAGE=0.847'
+    }],
+
+    ['AVERAGE', {
+        keyword: 'AVERAGE',
+        category: 'property',
+        description: 'Average value entry on a gravity statement (API, SPGR, WATSONK) or on an MW statement. Required on the gravity statements; optional on MW.',
+        parameters: [],
+        syntax: 'AVERAGE= value',
+        example: 'SPGR STRM=FOSF, AVERAGE=0.847'
+    }],
+
+    ['D86', {
+        keyword: 'D86',
+        category: 'property',
+        description: 'ASTM D86 distillation curve for an assay stream. Supplies percentage-distilled versus boiling-point data. Must appear immediately after its PROPERTY statement and before the next PROPERTY or THERMO statement.',
+        parameters: ['DATA', 'TEMP', 'STREAM'],
+        syntax: 'D86  STRM=sid, DATA= pct, value / pct, value / ..., {TEMP= K or C or R or F, STREAM= sid}',
+        example: 'D86  STRM=V6, DATA= 10, 210 / 50, 275 / 90, 290'
+    }],
+
+    ['D1160', {
+        keyword: 'D1160',
+        category: 'property',
+        description: 'ASTM D1160 vacuum distillation curve for an assay stream. Used for heavy fractions where atmospheric distillation would crack the sample. Written either as the statement keyword or as an option after a TBP data list.',
+        parameters: ['DATA', 'TEMP', 'STREAM'],
+        syntax: 'D1160 STRM=sid, DATA= pct, value / ..., {TEMP= K or C or R or F, STREAM= sid}',
+        example: 'D1160 STRM=V6, DATA= 10, 310 / 50, 385 / 90, 410'
+    }],
+
+    ['D2887', {
+        keyword: 'D2887',
+        category: 'property',
+        description: 'ASTM D2887 simulated distillation (gas chromatographic) curve for an assay stream. The weight basis is the default and the only option when D2887 data are supplied, so ASSAY=WT need not be given.',
+        parameters: ['DATA', 'TEMP', 'STREAM'],
+        syntax: 'D2887 STRM=sid, DATA= pct, value / ..., {TEMP= K or C or R or F, STREAM= sid}',
+        example: 'D2887 STRM=V6, DATA= 10, 120 / 50, 200 / 90, 300'
+    }],
+
+    ['MW', {
+        keyword: 'MW',
+        category: 'property',
+        description: 'Molecular weight curve of the assay stream. Follows the distillation data statement after the PROPERTY statement. When this statement is used, the DATA entry must appear; AVERAGE and STREAM are always optional. If the MW statement is not given, PRO/II estimates the molecular weights of all assay cuts with the method chosen by the MW entry on the ASSAY statement in Component Data.',
+        parameters: ['DATA', 'AVERAGE', 'STREAM'],
+        syntax: 'MW DATA= pct, value / pct, value / ..., {AVERAGE= value, STREAM= sid}',
+        example: 'MW STRM=UCOF, DATA= 10, 495 / 50, 607 / 90, 620, AVERAGE=874'
+    }],
+
+    ['API', {
+        keyword: 'API',
+        category: 'property',
+        description: 'Liquid gravity of the assay at 60 F (15.5 C) expressed in degrees API. One of the gravity statements (API, SPGR or WATSONK) must follow the distillation data statement after the PROPERTY statement. AVERAGE is required; DATA is optional because PRO/II generates a gravity curve from the distillation data and the average gravity when it is omitted.',
+        parameters: ['AVERAGE', 'DATA', 'STREAM'],
+        syntax: 'API AVERAGE= value, {STREAM= sid}, SPGR or {DATA= pct, value / ...}',
+        example: 'API STRM=V6, AVERAGE=45'
+    }],
+
+    ['WATSONK', {
+        keyword: 'WATSONK',
+        category: 'property',
+        description: 'Watson characterization factor (UOP K) of the assay. One of the gravity statements (API, SPGR or WATSONK) supplied after the distillation data statement; it characterises the paraffinic or aromatic nature of the fluid.',
+        parameters: ['AVERAGE'],
+        syntax: 'WATSONK AVERAGE= value',
+        example: 'WATSONK STRM=V6, AVERAGE=12.5'
+    }],
+
+    ['STRM', {
+        keyword: 'STRM',
+        category: 'property',
+        description: 'Four-character abbreviation of STREAM. Most PRO/II keywords may be abbreviated to their first four characters and only those four need to be spelled correctly, so `STRM=` and `STREAM=` are equivalent. Names the stream a STREAM DATA statement applies to.',
+        parameters: [],
+        syntax: 'STRM= sid',
+        example: 'TBP STRM=UCOF, DATA= 0.5, 495 / 99.5, 724'
+    }],
+
+    ['REFSTREAM', {
+        keyword: 'REFSTREAM',
+        category: 'property',
+        description: 'Reference stream of a target stream. The source (referenced) stream supplies any data missing from the target, so the target depends on it to acquire its missing data. This is common for heat exchanger side streams. PROPERTY must be the first statement of a referencing stream, and COMPOSITION, PHASE and LFRACTION may not be given on a target stream. Abbreviated REFS.',
+        parameters: ['REFSTREAM', 'NAME', 'SET', 'TEMP', 'PRESSURE', 'RATE'],
+        syntax: 'PROPERTY STREAM= sid, REFSTREAM= sid, {NAME= text}, {SET=setid}\n         {TEMP(utemp)= value, PRESSURE(upres)= value},\n         {RATE(ubasis, urate)= value or RATE(LV or GV, urate, ASTD)= value}',
+        example: 'PROPERTY STRM=DUF1, REFSTREAM=RIN, TEMP=357.2, PRESSURE=0.01'
+    }],
+
+    ['REFS', {
+        keyword: 'REFS',
+        category: 'property',
+        description: 'Four-character abbreviation of REFSTREAM. Names the source stream that supplies data missing from this stream. See REFSTREAM for the full rules.',
+        parameters: [],
+        syntax: 'REFS= sid',
+        example: 'PROP STRM=DUF1, REFS=RIN, TEMP=357.2, PRES=0.01'
+    }],
+
     ['STREAM', {
         keyword: 'STREAM',
         category: 'property',

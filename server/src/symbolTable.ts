@@ -10,6 +10,28 @@ import {
 } from './ast';
 
 /**
+ * Statements whose data reaches the symbol table as a metered list.
+ *
+ * Curves carry `pct, value` pairs (manual p. 133):
+ *   TBP or DATA= pct, value / pct, value / ..., D1160 {TEMP= C, STREAM=sid},
+ *   {PRESSURE(MMHG)= 760.0}
+ *
+ * `LIGHTEND` carries a light-ends composition instead:
+ *   LIGHTEND COMPOSITION(M or WT or LV or GV)= i, value / ...,
+ *            {RATE(...)= value or FRACTION(...)= value or PERCENT(...)= value
+ *             or MATCH or NOMATCH},
+ *            {STREAM= sid, NORMALIZE}
+ */
+const CURVE_STATEMENTS = new Set([
+    'TBP', 'D86', 'D1160', 'D2887', 'D86C', 'SIMDIST', 'ASTM'
+]);
+
+const LIGHTEND_STATEMENTS = new Set(['LIGHTEND']);
+
+    /** Statements that define the assay gravity (manual pp. 128, 135). */
+const GRAVITY_STATEMENTS = new Set(['SPGR', 'API', 'WATSONK']);
+
+/**
  * Symbol types in PRO/II
  */
 export enum SymbolKind {
@@ -46,9 +68,32 @@ export interface Symbol {
         rateUnit?: string;
         phase?: string; // 'vapor', 'liquid', 'mixed'
         description?: string; // From NAME statements
+        assayBasis?: string; // From ASSAY on the PROPERTY statement: 'LV' or 'WT'
         // Stream composition: component index → value, as last written
         composition?: Array<{ index: number; value: number }>;
         compositionBasis?: string; // 'M', 'WT', 'V', 'L'
+        // Distillation assay curve (TBP, D86, D1160, D2887)
+        boilingCurve?: {
+            type: string; // 'TBP', 'D86', 'D1160', 'D2887'
+            basis: string; // 'WT' or 'LV', from ASSAY; defaults to LV
+            points: Array<{ percent: number; value: number }>;
+            temperatureUnit?: string; // 'C', 'F', 'K', 'R'
+            pressure?: number; // mmHg, from PRESSURE(MMHG)=
+        };
+        // Liquid gravity of the assay (GRV, SPGR, WATSONK)
+        gravity?: {
+            type: string; // 'SPGR', 'API', 'WATSONK'
+            average?: number; // from AVERAGE=; required by the manual
+            stream?: string; // from STREAM=sid
+            points?: Array<{ percent: number; value: number }>; // from DATA=
+        };
+        // Molecular weight curve (MW). DATA is required when the statement is
+        // used; AVERAGE and STREAM are optional (manual p. 136).
+        mwCurve?: {
+            points: Array<{ percent: number; value: number }>;
+            average?: number;
+            stream?: string;
+        };
         // Component properties
         formula?: string;
         type?: string; // 'Hydrocarbon', 'Inorganic Gas', etc.
@@ -214,7 +259,18 @@ export class SymbolTable {
                     
                     // Extract properties from parsed parameters
                     const props = this.extractPropertiesFromParameters(streamStmt.parameters);
-                    
+
+                    // A distillation curve is its own statement, so it is
+                    // collected here rather than in the parameter loop.
+                    const curve = this.extractBoilingCurve(streamStmt);
+                    if (curve) props.boilingCurve = curve;
+
+                    const gravity = this.extractGravity(streamStmt);
+                    if (gravity) props.gravity = gravity;
+
+                    const mw = this.extractMolecularWeight(streamStmt);
+                    if (mw) props.mwCurve = mw;
+
                     // Update symbol with extracted properties
                     const upperName = streamStmt.streamName.name.toUpperCase();
                     const symbol = this.streamSymbols.get(upperName);
@@ -224,6 +280,192 @@ export class SymbolTable {
                 }
             }
         }
+    }
+
+    /**
+     * Build a boiling-point curve from a `TBP` / `D86` / `D1160` / `D2887`
+     * statement.
+     *
+     * The manual (p. 133) writes the data as
+     *   TBP or DATA= pct, value / pct, value / ..., D1160
+     *                          {TEMP= K or C or R or F, STREAM=sid},
+     *                          {PRESSURE(MMHG)= 760.0}
+     * where the percentage is distilled and the value is the boiling point at
+     * 760 mmHg. `ASSAY` on the owning `PROPERTY` statement selects the basis
+     * (LV by default, WT when D2887 data are supplied).
+     */
+    private extractBoilingCurve(stmt: StreamDataNode): Symbol['metadata'] extends infer _ ? {
+        type: string;
+        basis: string;
+        points: Array<{ percent: number; value: number }>;
+        temperatureUnit?: string;
+        pressure?: number;
+    } | undefined : never {
+        const keyword = (stmt.keyword || '').toUpperCase();
+        if (!CURVE_STATEMENTS.has(keyword)) return undefined;
+
+        const dataParam = (stmt.parameters || []).find(p => this.parameterName(p) === 'DATA');
+        const list = dataParam && dataParam.value;
+        if (!list || list.type !== 'List' || !Array.isArray(list.values)) {
+            return undefined;
+        }
+
+        const numbers: number[] = [];
+        for (const item of list.values) {
+            if (item && item.type === 'Number') {
+                const n = typeof item.value === 'number' ? item.value : parseFloat(String(item.value));
+                if (!Number.isNaN(n)) numbers.push(n);
+            }
+        }
+
+        const points: Array<{ percent: number; value: number }> = [];
+        for (let i = 0; i + 1 < numbers.length; i += 2) {
+            points.push({ percent: numbers[i], value: numbers[i + 1] });
+        }
+        if (points.length === 0) return undefined;
+
+        const basis = this.assayBasisFor(stmt.streamName?.name, keyword);
+        const temperatureUnit = this.optionValue(stmt, 'TEMP');
+        const pressureValue = this.optionValue(stmt, 'PRESSURE');
+
+        return {
+            type: keyword,
+            basis,
+            points,
+            temperatureUnit: typeof temperatureUnit === 'string' ? temperatureUnit : undefined,
+            pressure: typeof pressureValue === 'number' ? pressureValue : undefined
+        };
+    }
+
+    /**
+     * Build the assay gravity from a `SPGR` / `API` / `WATSONK` statement.
+     *
+     * The manual (pp. 128, 135) writes it as
+     *   API or AVERAGE= value, {STREAM= sid}, SPGR or {DATA= pct, value / ...}
+     *   WATSONK
+     * `AVERAGE` is required; `DATA` is optional because PRO/II generates a
+     * gravity curve from the distillation data when it is omitted.
+     */
+    private extractGravity(stmt: StreamDataNode) {
+        const keyword = (stmt.keyword || '').toUpperCase();
+        if (!GRAVITY_STATEMENTS.has(keyword)) return undefined;
+
+        const result: {
+            type: string;
+            average?: number;
+            stream?: string;
+            points?: Array<{ percent: number; value: number }>;
+        } = { type: keyword };
+
+        const average = this.optionValue(stmt, 'AVERAGE');
+        if (typeof average === 'number') result.average = average;
+
+        const stream = this.optionValue(stmt, 'STREAM');
+        if (typeof stream === 'string') result.stream = stream;
+
+        const dataParam = (stmt.parameters || []).find(p => this.parameterName(p) === 'DATA');
+        const list = dataParam && dataParam.value;
+        if (list && list.type === 'List' && Array.isArray(list.values)) {
+            const numbers: number[] = [];
+            for (const item of list.values) {
+                if (item && item.type === 'Number') {
+                    const n = typeof item.value === 'number' ? item.value : parseFloat(String(item.value));
+                    if (!Number.isNaN(n)) numbers.push(n);
+                }
+            }
+            const points: Array<{ percent: number; value: number }> = [];
+            for (let i = 0; i + 1 < numbers.length; i += 2) {
+                points.push({ percent: numbers[i], value: numbers[i + 1] });
+            }
+            if (points.length > 0) result.points = points;
+        }
+
+        // A statement with nothing but its own keyword carries no information.
+        if (result.average === undefined && result.stream === undefined && !result.points) {
+            return undefined;
+        }
+        return result;
+    }
+
+    /**
+     * Build the molecular weight curve from an `MW` statement.
+     *
+     * The manual (p. 136) writes it as
+     *   MW DATA= pct, value / pct, value / ..., {AVERAGE= value, STREAM= sid}
+     * and states that DATA must appear when the statement is used, while
+     * AVERAGE and STREAM are always optional. Without an MW statement PRO/II
+     * estimates the curve from the method chosen on ASSAY.
+     */
+    private extractMolecularWeight(stmt: StreamDataNode) {
+        if ((stmt.keyword || '').toUpperCase() !== 'MW') return undefined;
+
+        const points: Array<{ percent: number; value: number }> = [];
+
+        const dataParam = (stmt.parameters || []).find(p => this.parameterName(p) === 'DATA');
+        const list = dataParam && dataParam.value;
+        if (list && list.type === 'List' && Array.isArray(list.values)) {
+            const numbers: number[] = [];
+            for (const item of list.values) {
+                if (item && item.type === 'Number') {
+                    const n = typeof item.value === 'number' ? item.value : parseFloat(String(item.value));
+                    if (!Number.isNaN(n)) numbers.push(n);
+                }
+            }
+            for (let i = 0; i + 1 < numbers.length; i += 2) {
+                points.push({ percent: numbers[i], value: numbers[i + 1] });
+            }
+        }
+
+        const result: {
+            points: Array<{ percent: number; value: number }>;
+            average?: number;
+            stream?: string;
+        } = { points };
+
+        const average = this.optionValue(stmt, 'AVERAGE');
+        if (typeof average === 'number') result.average = average;
+
+        const stream = this.optionValue(stmt, 'STREAM');
+        if (typeof stream === 'string') result.stream = stream;
+
+        if (points.length === 0 && result.average === undefined && result.stream === undefined) {
+            return undefined;
+        }
+        return result;
+    }
+
+    /**
+     * Basis declared by the `ASSAY` option of the owning `PROPERTY` statement.
+     *
+     * The manual (p. 132) says LV is the default unless D2887 data are
+     * supplied, in which case WT is the only option.
+     */
+    private assayBasisFor(streamName: string | undefined, curveType: string): string {
+        if (curveType === 'D2887') return 'WT';
+        if (!streamName) return 'LV';
+
+        const symbol = this.streamSymbols.get(String(streamName).toUpperCase());
+        const basis = symbol?.metadata?.assayBasis;
+        return basis ? String(basis).toUpperCase() : 'LV';
+    }
+
+    /** Name of a parameter, whether node or string. */
+    private parameterName(param: any): string {
+        if (!param || !param.name) return '';
+        if (typeof param.name === 'string') return param.name.toUpperCase();
+        return String(param.name.name || '').toUpperCase();
+    }
+
+    /** Numeric or textual value of a named curve option. */
+    private optionValue(stmt: StreamDataNode, name: string): number | string | undefined {
+        const param = (stmt.parameters || []).find(p => this.parameterName(p) === name);
+        if (!param) return undefined;
+
+        const value: any = param.value;
+        if (!value) return undefined;
+        if (value.type === 'Number') return value.value;
+        if (value.type === 'Identifier') return value.name;
+        return undefined;
     }
 
     /**
@@ -452,6 +694,11 @@ export class SymbolTable {
                 }
             } else if (paramName === 'PHASE') {
                 props.phase = param.value && param.value.value ? param.value.value : param.value;
+            } else if (paramName === 'ASSAY') {
+                // `ASSAY=WT` / `ASSAY=LV` — the basis for the distillation
+                // curve and composition (manual p. 132).
+                const basis = param.value && (param.value.name || param.value.value);
+                if (basis) props.assayBasis = String(basis).toUpperCase();
             } else if (paramName === 'COMP') {
                 // `COMP(M)= 1, 0.5 / 2, 0.3` — index/value pairs, `/`-separated.
                 const pairs = this.compositionPairs(param.value);

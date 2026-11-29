@@ -33,7 +33,10 @@ export function createStreamHover(symbolTable: SymbolTable, streamName: string):
         meta.pres !== undefined ||
         meta.rate !== undefined ||
         meta.phase !== undefined ||
-        (meta.composition?.length ?? 0) > 0
+        (meta.composition?.length ?? 0) > 0 ||
+        !!meta.boilingCurve ||
+        !!meta.gravity ||
+        !!meta.mwCurve
     );
     if (hasProps && meta) {
         markdown.push(`| Property | Value |`);
@@ -61,6 +64,47 @@ export function createStreamHover(symbolTable: SymbolTable, streamName: string):
             markdown.push(`| **Components** | ${meta.composition.length} specified${basis} |`);
         }
 
+        if (meta.boilingCurve) {
+            const curve = meta.boilingCurve;
+            markdown.push(`| **${curve.type} curve** | ${curve.points.length} points (${curve.basis === 'WT' ? 'weight' : 'liquid volume'} basis) |`);
+        }
+
+        if (meta.gravity) {
+            const gravity = meta.gravity;
+            const parts: string[] = [];
+            if (gravity.average !== undefined) parts.push(`avg ${gravity.average}`);
+            if (gravity.points) parts.push(`${gravity.points.length}-point curve`);
+            if (gravity.stream) parts.push(`from ${gravity.stream}`);
+            markdown.push(`| **${gravity.type}** | ${parts.join(', ') || 'specified'} |`);
+        }
+
+        if (meta.mwCurve) {
+            const mw = meta.mwCurve;
+            const parts: string[] = [];
+            if (mw.points.length > 0) parts.push(`${mw.points.length}-point curve`);
+            if (mw.average !== undefined) parts.push(`avg ${mw.average}`);
+            if (mw.stream) parts.push(`from ${mw.stream}`);
+            markdown.push(`| **MW** | ${parts.join(', ') || 'specified'} |`);
+        }
+
+        markdown.push('');
+    }
+
+    // Distillation curve, drawn as a compact table.
+    if (meta?.boilingCurve) {
+        const curve = meta.boilingCurve;
+        const unit = curve.temperatureUnit ? ` ${curve.temperatureUnit}` : '';
+        const shown = curve.points.slice(0, 12);
+
+        markdown.push(`**${curve.type}** — true boiling point at ${curve.pressure ?? 760} mmHg:`);
+        markdown.push('| % distilled | Boiling point |');
+        markdown.push('|-------------|---------------|');
+        for (const point of shown) {
+            markdown.push(`| ${point.percent} | ${point.value}${unit} |`);
+        }
+        if (curve.points.length > shown.length) {
+            markdown.push(`| *… ${curve.points.length - shown.length} more* | |`);
+        }
         markdown.push('');
     }
 

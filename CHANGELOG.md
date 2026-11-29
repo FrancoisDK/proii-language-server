@@ -2,6 +2,45 @@
 
 All notable changes to the PRO/II Language Server extension.
 
+## [1.0.5] — 2026-11-29
+
+### Added
+
+- **Assay distillation curves.** `TBP`, `D86`, `D1160`, `D2887`, `D86C`,
+  `SIMDIST` and `ASTM` now parse their `pct, value` data and the trailing
+  options, following the manual (p. 133):
+  `TBP or DATA= pct, value / pct, value / ..., D1160 {TEMP= K or C or R or F,
+  STREAM= sid}, {PRESSURE(MMHG)= 760.0}`.
+- **Gravity statements.** `SPGR`, `API` and `WATSONK` capture `AVERAGE=`,
+  `STREAM=` and an optional `DATA=` curve (manual pp. 128, 135).
+- **Molecular weight curve.** `MW` captures `DATA=` points plus optional
+  `AVERAGE=` and `STREAM=` (manual p. 136).
+- **`LIGHTEND` composition.** `COMPOSITION(M or WT or LV or GV)= i, value / ...`
+  with `RATE`/`FRACTION`/`PERCENT`/`MATCH`/`NOMATCH` and `STREAM`/`NORMALIZE`.
+- **Curve basis from `ASSAY`.** `LV` by default, `WT` when `ASSAY=WT` is
+  written, and always `WT` for `D2887`.
+- Stream hover shows the boiling curve as a `% distilled` / `Boiling point`
+  table (first 12 points) plus gravity and MW summaries.
+- Keyword docs for `TBP`, `D86`, `D1160`, `D2887`, `SPGR`, `API`, `WATSONK`,
+  `MW`, `AVERAGE`, `LIGHTEND`, `COMPOSITION`, `ASSAY`, `STRM`, `REFSTREAM`,
+  `REFS`, `READ`, `TITLE`, `OUTPUT` and `FORMAT`. `STRM` is documented as the
+  four-character abbreviation of `STREAM` (manual p. 26).
+- **`READ` statements are resolved.** The three file-name rules from manual
+  p. 35 are implemented: an omitted extension defaults to the input file
+  extension, an omitted prefix defaults to the input file prefix, and a file
+  may not read itself. The file name is a clickable document link, and a
+  `self-referencing-read` diagnostic reports the error case.
+
+### Fixed
+
+- `TBP` and `D86` statements parsed to an empty parameter list, discarding the
+  whole curve.
+- `D86`/`D2887`/`API` were consumed as a stream name and the statement was lost.
+- `DATA` was not accepted as a parameter name.
+- `STREAM=`, `PRESSURE(MMHG)` and `TEMPERATURE` were rejected as parameters
+  because they are lexer keywords.
+- `PRESSURE(MMHG)=760` and `AVERAGE=180` were absorbed into the preceding list.
+
 ## [1.0.4] — 2026-11-29
 
 ### Fixed

@@ -274,6 +274,218 @@ STREAM DATA
     });
 });
 
+describe('Distillation curves', () => {
+    function stmt(text: string, keyword: string) {
+        const ast = new Parser(new Lexer(text).tokenize()).parse();
+        for (const section of ast.sections) {
+            for (const s of section.statements) {
+                const kw = (s as any).keyword || (s as any).statementType;
+                if (String(kw).toUpperCase() === keyword && s.type === 'StreamData') return s as any;
+            }
+        }
+        return undefined;
+    }
+
+    it('reads a TBP curve written as pct, value pairs', () => {
+        const s = stmt(`
+STREAM DATA
+  TBP STRM=UCOF, DATA= 0.5, 495 / 5, 542 / 10, 566 / 50, 607
+`, 'TBP');
+        const data = s.parameters.find((p: any) => p.name.name === 'DATA');
+        expect(data.value.values.map((v: any) => v.value)).toEqual([0.5, 495, 5, 542, 10, 566, 50, 607]);
+    });
+
+    it('crosses /& continuations inside a curve', () => {
+        const s = stmt(`
+STREAM DATA
+  TBP STRM=UCOF, DATA=0.5, 495       /&
+                        5, 542       /&
+                       10, 566
+`, 'TBP');
+        const data = s.parameters.find((p: any) => p.name.name === 'DATA');
+        expect(data.value.values).toHaveLength(6);
+    });
+
+    it('records the curve type and options', () => {
+        const s = stmt(`
+STREAM DATA
+  TBP STRM=S1, DATA= 10, 120 / 50, 200, D1160, TEMP=C, PRESSURE(MMHG)=760
+`, 'TBP');
+        const names = s.parameters.map((p: any) => p.name.name);
+        expect(names).toContain('DATA');
+        expect(names).toContain('D1160');
+        expect(names).toContain('TEMP');
+        expect(names).toContain('PRESSURE');
+    });
+
+    it('recognises D86 as a curve statement', () => {
+        const s = stmt(`
+STREAM DATA
+  D86 STRM=S1, DATA= 10, 120 / 90, 300
+`, 'D86');
+        expect(s).toBeDefined();
+        const data = s.parameters.find((p: any) => p.name.name === 'DATA');
+        expect(data.value.values).toHaveLength(4);
+    });
+
+    it('reads a LIGHTEND composition list', () => {
+        const s = stmt(`
+STREAM DATA
+  LIGHTEND STRM=UCOF, COMPOSITION(WT)= 1, 100 / 2, 50, NORMALIZE
+`, 'LIGHTEND');
+        const comp = s.parameters.find((p: any) => p.name.name === 'COMPOSITION');
+        expect(comp.qualifier).toBe('WT');
+        expect(comp.value.values.length).toBeGreaterThanOrEqual(4);
+    });
+});
+
+describe('Boiling curve metadata', () => {
+    function meta(text: string, stream: string) {
+        const ast = new Parser(new Lexer(text).tokenize()).parse();
+        const table = new SymbolTable();
+        table.build(ast, text);
+        return table.getStream(stream)?.metadata ?? {};
+    }
+
+    it('builds percentage/value points from a TBP statement', () => {
+        const m = meta(`
+STREAM DATA
+  PROP STRM=S1, TEMP=90
+  TBP STRM=S1, DATA= 10, 120 / 50, 200 / 90, 300
+`, 'S1');
+        expect(m.boilingCurve?.type).toBe('TBP');
+        expect(m.boilingCurve?.points).toEqual([
+            { percent: 10, value: 120 },
+            { percent: 50, value: 200 },
+            { percent: 90, value: 300 }
+        ]);
+    });
+
+    it('defaults the basis to liquid volume', () => {
+        const m = meta(`
+STREAM DATA
+  PROP STRM=S1, TEMP=90
+  TBP STRM=S1, DATA= 10, 120 / 90, 300
+`, 'S1');
+        expect(m.boilingCurve?.basis).toBe('LV');
+    });
+
+    it('takes the basis from ASSAY on the PROPERTY statement', () => {
+        const m = meta(`
+STREAM DATA
+  PROP STRM=S1, TEMP=60, ASSAY=WT
+  TBP STRM=S1, DATA= 0.5, 495 / 99.5, 724
+`, 'S1');
+        expect(m.boilingCurve?.basis).toBe('WT');
+    });
+
+    it('forces a weight basis for D2887 data', () => {
+        const m = meta(`
+STREAM DATA
+  PROP STRM=S1, TEMP=60
+  D2887 STRM=S1, DATA= 10, 120 / 90, 300
+`, 'S1');
+        expect(m.boilingCurve?.type).toBe('D2887');
+        expect(m.boilingCurve?.basis).toBe('WT');
+    });
+
+    it('reads the pressure option', () => {
+        const m = meta(`
+STREAM DATA
+  PROP STRM=S1, TEMP=60
+  TBP STRM=S1, DATA= 10, 120 / 90, 300, PRESSURE(MMHG)= 760
+`, 'S1');
+        expect(m.boilingCurve?.pressure).toBe(760);
+    });
+
+    it('reads AVERAGE from an SPGR statement', () => {
+        const m = meta(`
+STREAM DATA
+  PROP STRM=S1, TEMP=55, PRES=16.5
+  SPGR STRM=S1, AVERAGE=0.847
+`, 'S1');
+        expect(m.gravity?.type).toBe('SPGR');
+        expect(m.gravity?.average).toBe(0.847);
+    });
+
+    it('reads an SPGR gravity curve from DATA', () => {
+        const m = meta(`
+STREAM DATA
+  PROP STRM=S1, TEMP=55
+  SPGR STRM=S1, AVERAGE=0.85, DATA= 10, 0.82 / 50, 0.85 / 90, 0.88
+`, 'S1');
+        expect(m.gravity?.average).toBe(0.85);
+        expect(m.gravity?.points).toHaveLength(3);
+        expect(m.gravity?.points?.[1]).toEqual({ percent: 50, value: 0.85 });
+    });
+
+    it('reads STREAM from an SPGR statement', () => {
+        const m = meta(`
+STREAM DATA
+  PROP STRM=S1, TEMP=55
+  SPGR STRM=S1, AVERAGE=0.85, STREAM=SRC
+`, 'S1');
+        expect(m.gravity?.stream).toBe('SRC');
+    });
+
+    it('ignores a bare SPGR with no data', () => {
+        const m = meta(`
+STREAM DATA
+  PROP STRM=S1, TEMP=55
+  SPGR STRM=S1
+`, 'S1');
+        expect(m.gravity).toBeUndefined();
+    });
+
+    it('reads an MW curve with AVERAGE', () => {
+        const m = meta(`
+STREAM DATA
+  PROP STRM=S1, TEMP=60
+  MW STRM=S1, DATA= 10, 120 / 50, 200 / 90, 300, AVERAGE=180
+`, 'S1');
+        expect(m.mwCurve?.points).toEqual([
+            { percent: 10, value: 120 },
+            { percent: 50, value: 200 },
+            { percent: 90, value: 300 }
+        ]);
+        expect(m.mwCurve?.average).toBe(180);
+    });
+
+    it('keeps AVERAGE out of the MW data list', () => {
+        const text = `
+STREAM DATA
+  PROP STRM=S1, TEMP=60
+  MW STRM=S1, DATA= 10, 120 / 50, 200 / 90, 300, AVERAGE=180
+`;
+        const ast = new Parser(new Lexer(text).tokenize()).parse();
+        const section = ast.sections.find(s => s.sectionType === 'STREAM_DATA')!;
+        const stmt = section.statements.find(s => (s as any).keyword === 'MW') as any;
+        const data = stmt.parameters.find((p: any) => p.name.name === 'DATA');
+        expect(data.value.values).toHaveLength(6);
+        expect(stmt.parameters.map((p: any) => p.name.name)).toEqual(['DATA', 'AVERAGE']);
+    });
+
+    it('reads MW AVERAGE on its own', () => {
+        const m = meta(`
+STREAM DATA
+  PROP STRM=S1, TEMP=60
+  MW STRM=S1, AVERAGE=874
+`, 'S1');
+        expect(m.mwCurve?.average).toBe(874);
+        expect(m.mwCurve?.points).toEqual([]);
+    });
+
+    it('reads an API gravity statement', () => {
+        const m = meta(`
+STREAM DATA
+  PROP STRM=S1, TEMP=55
+  API STRM=S1, AVERAGE=45
+`, 'S1');
+        expect(m.gravity?.type).toBe('API');
+        expect(m.gravity?.average).toBe(45);
+    });
+});
+
 describe('Parameter qualifiers', () => {
     function params(text: string) {
         const ast = new Parser(new Lexer(text).tokenize()).parse();

@@ -13,15 +13,52 @@ import {
 } from './ast';
 
 /**
+ * Statements that carry a distillation/assay curve as a bare `pct, value` list.
+ *
+ * The manual (p. 133, "Streams With Assay Data") defines them as
+ *   TBP or DATA= pct, value / pct, value / ..., D1160 {TEMP= C, STREAM=sid},
+ *   {PRESSURE(MMHG)= 760.0}
+ * and requires `DATA`; TBP is the true boiling point at 760 mmHg.
+ */
+const CURVE_KEYWORDS = new Set([
+    'TBP', 'D86', 'D1160', 'D2887', 'D86C', 'SIMDIST', 'ASTM'
+]);
+
+/**
+ * Statements written as a bare `index, value / index, value` list.
+ *
+ * Curves carry a `pct, value` pair list (manual p. 133). `LIGHTEND` carries a
+ * light-ends composition instead.
+ */
+const LIST_KEYWORDS = new Set([
+    'TBP', 'D86', 'D1160', 'D2887', 'D86C', 'SIMDIST', 'ASTM',
+    'LIGHTEND', 'SPGR', 'API', 'WATSONK', 'MW'
+]);
+
+/**
+ * Entry names that carry a metered list.
+ *
+ *   TBP  DATA= pct, value / ...
+ *   LIGHTEND COMPOSITION(WT)= i, value / ...
+ *   SPGR AVERAGE= value, {STREAM= sid}, SPGR or {DATA= pct, value / ...}
+ */
+const LIST_ENTRY_NAMES = new Set(['DATA', 'COMPOSITION', 'SPGR']);
+
+/**
+ * Distillation curve types that may follow the data list as a bare option:
+ *   ..., D1160 {TEMP= C, STREAM=sid}, {PRESSURE(MMHG)= 760.0}
+ */
+const CURVE_TYPE_NAMES = new Set(['D86', 'D1160', 'D2887', 'D86C', 'TBP', 'ASTM', 'SIMDIST']);
+
+/**
  * Trailer flags that follow a complete value and close a specification rather
  * than continuing a list:
  *
  *   RATE(W)=25, NORM              & $ Initial rate estimate
  *   COMP(WT)= 1, 100,NORM           $ Water
- *   FP=1.0 NORMALIZE
  */
 const TRAILING_FLAGS = new Set([
-    'NORM', 'NORMALIZE', 'NORMALIZED', 'NONORM', 'CALC', 'BLEND', 'AVERAGE'
+    'NORM', 'NORMALIZE', 'NORMALIZED', 'NONORM', 'CALC'
 ]);
 
 /**
@@ -564,7 +601,45 @@ export class Parser {
         if (this.check(TokenType.IDENTIFIER)) {
             // Format: S1 PROP(IN)
             const streamName = this.parseIdentifier();
-            
+
+            // `D86 STRM=S1, DATA= ...` — a curve keyword is not a stream name,
+            // so the identifier just consumed is the statement keyword.
+            if (LIST_KEYWORDS.has(streamName.name.toUpperCase())) {
+                const keyword = streamName.name.toUpperCase();
+                if (this.check(TokenType.LPAREN)) {
+                    this.advance();
+                    while (!this.isAtEnd() && !this.check(TokenType.RPAREN)) this.advance();
+                    if (this.check(TokenType.RPAREN)) this.advance();
+                }
+
+                if (this.check(TokenType.IDENTIFIER) && String(this.current().value).toUpperCase() === 'STRM') {
+                    this.advance();
+                }
+                this.consume(TokenType.EQUALS);
+                const curveStream = this.parseIdentifier();
+                this.consume(TokenType.COMMA);
+
+                const parameters: ParameterNode[] = [];
+                if (this.listFollows()) {
+                    const data = this.parseCurveData(keyword, startLine);
+                    if (data) parameters.push(data);
+                    for (const option of this.parseCurveOptions()) parameters.push(option);
+                }
+
+                this.consumeNewlines();
+
+                return {
+                    type: 'StreamData',
+                    statementType: 'PROP',
+                    keyword,
+                    startLine,
+                    endLine: this.getCurrentLine(),
+                    streamName: curveStream,
+                    dataType: '',
+                    parameters
+                };
+            }
+
             if (this.check(TokenType.PROP)) {
                 statementType = 'PROP';
                 this.advance();
@@ -616,7 +691,8 @@ export class Parser {
                    this.check(TokenType.TBP) ||
                    this.check(TokenType.SPGR) ||
                    this.check(TokenType.MW) ||
-                   this.check(TokenType.LIGHTEND)) {
+                   this.check(TokenType.LIGHTEND) ||
+                   this.isCurveKeyword()) {
             // Format: PROP STRM=S1, ... or PROP DATA = S1, ...
             statementType = 'PROP';
             const keyword = this.current().value.toUpperCase();
@@ -639,7 +715,34 @@ export class Parser {
             this.consume(TokenType.EQUALS);
             const streamName = this.parseIdentifier();
             this.consume(TokenType.COMMA);
-            
+
+            // Curve-producing statements carry a bare `pct, value` list:
+            //   TBP  STRM=UCOF, DATA= 0.5, 495 / 5, 542 / 10, 566 / ...
+            //   D86  STRM=S1,   DATA= 10, 120 / 50, 200 / 90, 300
+            // The manual (p. 133) writes it as
+            //   TBP or DATA= pct, value / pct, value / ..., D1160
+            //                                       {TEMP= C, STREAM=sid}
+            //                                       {PRESSURE(MMHG)= 760.0}
+            if (LIST_KEYWORDS.has(keyword) && this.listFollows()) {
+                const parameters: ParameterNode[] = [];
+                const data = this.parseCurveData(keyword, startLine);
+                if (data) parameters.push(data);
+                for (const option of this.parseCurveOptions()) parameters.push(option);
+
+                this.consumeNewlines();
+
+                return {
+                    type: 'StreamData',
+                    statementType,
+                    keyword,
+                    startLine,
+                    endLine: this.getCurrentLine(),
+                    streamName,
+                    dataType,
+                    parameters
+                };
+            }
+
             const parameters: ParameterNode[] = [];
             while (!this.isAtEnd() && !this.check(TokenType.NEWLINE)) {
                 if (this.check(TokenType.CONTINUATION)) {
@@ -879,7 +982,9 @@ export class Parser {
     private parseParameter(): ParameterNode | null {
         const startLine = this.getCurrentLine();
 
-        if (!this.check(TokenType.IDENTIFIER) && !this.isParameterKeyword(this.current().type)) {
+        if (!this.check(TokenType.IDENTIFIER) &&
+            !this.isParameterKeyword(this.current().type) &&
+            !this.check(TokenType.STREAM)) {
             return null;
         }
 
@@ -905,6 +1010,178 @@ export class Parser {
             value,
             qualifier
         };
+    }
+
+    /**
+     * True when a bare `pct, value` list follows, rather than a `TEMP=` style
+     * option:
+     *
+     *   TBP      STRM=UCOF, DATA= 0.5, 495 / 5, 542
+     *   LIGHTEND STRM=UCOF, COMPOSITION(WT)= 1, 100 / 2, 50
+     *   TBP      STRM=S1,   TEMP=C
+     */
+    private listFollows(): boolean {
+        if (this.check(TokenType.NUMBER)) return true;
+        if (this.check(TokenType.CONTINUATION)) return true;
+        // The entry name may not have been consumed yet: `DATA=`, `SPGR=`,
+        // `COMPOSITION(WT)=`.
+        if (this.check(TokenType.DATA)) return true;
+        if (this.check(TokenType.IDENTIFIER) && this.peek()?.type === TokenType.EQUALS) return true;
+        if (this.check(TokenType.IDENTIFIER) && this.peek()?.type === TokenType.LPAREN) return true;
+        return false;
+    }
+
+    /**
+     * Parse a metered list into a single parameter whose value is a flat
+     * `index, value` sequence.
+     *
+     *   DATA= 0.5, 495 / 5, 542 / 10, 566
+     *   COMPOSITION(WT)= 1, 100 / 2, 50
+     *
+     * The manual (p. 133) writes curve points as `pct, value / pct, value`
+     * and light ends as `i, value / i, value`.
+     */
+    private parseCurveData(keyword: string, startLine: number): ParameterNode | null {
+        // The written entry name may already have been consumed, and may be
+        // `DATA` or `COMPOSITION`, with an optional basis qualifier.
+        let entryName = 'DATA';
+        let qualifier: string | undefined;
+
+        if (this.check(TokenType.DATA)) {
+            this.advance();
+            if (this.check(TokenType.LPAREN)) qualifier = this.consumeParameterQualifier();
+            if (!this.consume(TokenType.EQUALS)) return null;
+        } else if (this.check(TokenType.IDENTIFIER)) {
+            const written = String(this.current().value || '').toUpperCase();
+            const next = this.peek();
+            const isEntry = next !== null && (
+                next.type === TokenType.LPAREN || next.type === TokenType.EQUALS
+            );
+            if (isEntry && LIST_ENTRY_NAMES.has(written)) {
+                entryName = written;
+                this.advance();
+                if (this.check(TokenType.LPAREN)) qualifier = this.consumeParameterQualifier();
+                if (!this.consume(TokenType.EQUALS)) return null;
+            }
+        }
+
+        this.skipContinuations();
+
+        const values: ValueNode[] = [];
+        let guard = 0;
+
+        while (!this.isAtEnd() && ++guard < 20000) {
+            while (this.check(TokenType.COMMENT)) this.advance();
+
+            if (this.check(TokenType.CONTINUATION)) {
+                this.advance();
+                while (this.check(TokenType.COMMENT)) this.advance();
+                this.consumeNewlines();
+                continue;
+            }
+
+            if (this.check(TokenType.NEWLINE)) break;
+
+            if (this.check(TokenType.COMMA) || this.check(TokenType.SLASH)) {
+                this.advance();
+                continue;
+            }
+
+            if (this.check(TokenType.NUMBER)) {
+                values.push(this.parseNumber());
+                continue;
+            }
+
+            // A curve type such as `D1160` after a comma ends the data list and
+            // is picked up as an option, together with anything after it:
+            //   DATA= 10, 120 / 90, 300, D1160, TEMP=C
+            if (this.check(TokenType.IDENTIFIER) &&
+                CURVE_TYPE_NAMES.has(String(this.current().value || '').toUpperCase())) {
+                break;
+            }
+
+            // A named option ends the data list too:
+            //   MW DATA= 10, 120 / 90, 300, AVERAGE=180
+            if (this.canStartParameter()) break;
+
+            // A curve option such as `TEMP=C` ends the data list.
+            break;
+        }
+
+        if (values.length === 0) return null;
+
+        return {
+            type: 'Parameter',
+            startLine,
+            endLine: this.getCurrentLine(),
+            name: { type: 'Identifier', startLine, endLine: startLine, name: entryName },
+            value: {
+                type: 'List',
+                startLine,
+                endLine: this.getCurrentLine(),
+                values,
+                separator: '/'
+            },
+            qualifier
+        };
+    }
+
+    /**
+     * Parse the options that follow a distillation curve.
+     *
+     * Per the manual (p. 133):
+     *   ..., D1160 {TEMP= K or C or R or F, STREAM=sid}, {PRESSURE(MMHG)= 760.0}
+     */
+    private parseCurveOptions(): ParameterNode[] {
+        const options: ParameterNode[] = [];
+
+        let guard = 0;
+        while (!this.isAtEnd() && ++guard < 200) {
+            while (this.check(TokenType.COMMENT)) this.advance();
+
+            if (this.check(TokenType.CONTINUATION)) {
+                this.advance();
+                while (this.check(TokenType.COMMENT)) this.advance();
+                this.consumeNewlines();
+                continue;
+            }
+
+            if (this.check(TokenType.NEWLINE)) break;
+
+            if (this.check(TokenType.COMMA) || this.check(TokenType.SLASH)) {
+                this.advance();
+                continue;
+            }
+
+            if (this.canStartParameter()) {
+                const param = this.parseParameter();
+                if (param) options.push(param);
+                continue;
+            }
+
+            // A bare identifier after the data is a curve type such as
+            // `D1160` or `D86`.
+            // A bare identifier after the data is a keyword option such as
+            // `D1160` or `SPGR`.
+            if (this.check(TokenType.IDENTIFIER) || this.check(TokenType.DATA) ||
+                this.check(TokenType.SPGR) || this.check(TokenType.STREAM) ||
+                this.check(TokenType.TYPE)) {
+                const startLine = this.getCurrentLine();
+                const name = this.parseIdentifier();
+                options.push({
+                    type: 'Parameter',
+                    startLine,
+                    endLine: this.getCurrentLine(),
+                    name,
+                    value: name
+                });
+                continue;
+            }
+
+            break;
+        }
+
+        return options;
     }
 
     /**
@@ -1047,7 +1324,25 @@ export class Parser {
             if (TRAILING_FLAGS.has(String(after.value || '').toUpperCase())) {
                 return false;
             }
+            // A qualified parameter such as `PRESSURE(MMHG)=760` is not a list
+            // element, even though it looks like a bare identifier here.
             const afterNext = this.peekAt(3);
+            if (afterNext?.type === TokenType.LPAREN) {
+                let depth = 0;
+                let offset = 3;
+                let guard = 0;
+                while (++guard < 100) {
+                    const t = this.peekAt(offset);
+                    if (t === null) break;
+                    if (t.type === TokenType.LPAREN) depth++;
+                    else if (t.type === TokenType.RPAREN) {
+                        depth--;
+                        if (depth === 0) break;
+                    }
+                    offset++;
+                }
+                return this.peekAt(offset + 1)?.type !== TokenType.EQUALS;
+            }
             return afterNext === null || afterNext.type !== TokenType.EQUALS;
         }
 
@@ -1292,7 +1587,10 @@ export class Parser {
     private canStartParameter(): boolean {
         if (this.isAtEnd()) return false;
 
-        if (!this.check(TokenType.IDENTIFIER) && !this.isParameterKeyword(this.current().type)) {
+        const isKeywordToken = this.isParameterKeyword(this.current().type) ||
+            this.current().type === TokenType.STREAM;
+
+        if (!this.check(TokenType.IDENTIFIER) && !isKeywordToken) {
             return false;
         }
 
@@ -1328,9 +1626,16 @@ export class Parser {
         let guard = 0;
         while (++guard < 20) {
             if (!this.check(TokenType.COMMA)) return;
-            const next = this.peek();
-            if (next === null || next.type !== TokenType.IDENTIFIER) return;
-            if (!TRAILING_FLAGS.has(String(next.value || '').toUpperCase())) return;
+            const flag = this.peek();
+            if (flag === null || flag.type !== TokenType.IDENTIFIER) return;
+            if (!TRAILING_FLAGS.has(String(flag.value || '').toUpperCase())) return;
+
+            // `BLEND` and `AVERAGE` are also parameter names, so a flag only
+            // counts as a trailer when it is not followed by `=`:
+            //     RATE(WT)=100, BLEND=UCOF, ASSAY=WT
+            const after = this.peekAt(2);
+            if (after !== null && after.type === TokenType.EQUALS) return;
+
             this.advance(); // `,`
             this.advance(); // the flag
         }
@@ -1525,11 +1830,33 @@ export class Parser {
                type === TokenType.PIPE;
     }
 
+    /**
+     * True when the current token is a distillation-curve keyword such as
+     * `D86`, `D1160` or `D2887`.
+     *
+     * They are ordinary identifiers to the lexer, so they are matched by text
+     * rather than by a token type.
+     */
+    /**
+     * True when the current token starts a curve, gravity or light-ends
+     * statement that carries a `pct, value` list.
+     */
+    private isCurveKeyword(): boolean {
+        if (this.check(TokenType.TBP) || this.check(TokenType.SPGR) || this.check(TokenType.MW)) {
+            return true;
+        }
+        if (!this.check(TokenType.IDENTIFIER)) return false;
+        return LIST_KEYWORDS.has(String(this.current().value || '').toUpperCase());
+    }
+
     private isParameterKeyword(type: TokenType): boolean {
         return type === TokenType.TEMP ||
+               type === TokenType.TEMPERATURE ||
                type === TokenType.PRES ||
+               type === TokenType.PRESSURE ||
                type === TokenType.RATE ||
                type === TokenType.COMP ||
+               type === TokenType.DATA ||
                type === TokenType.TYPE ||
                type === TokenType.INPUT ||
                type === TokenType.RESULT;

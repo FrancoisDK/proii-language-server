@@ -281,6 +281,76 @@ Review `D:\Simulations\U400\U400.inp` syntax highlighting behavior against expec
     continuation value, trailer flags, abutting parameters) and 2 in
     `symbolHoverProvider.test.ts` (summary + truncation).
 
+- Assay curve statements (`TBP`, `D86`, `D1160`, `D2887`, `SPGR`, `LIGHTEND`):
+  - **Curves carried no data at all.** `TBP STRM=UCOF, DATA= 0.5, 495 / 5, 542`
+    parsed to a statement with `parameters: []`. `parseCurveData()` now reads the
+    raw `pct, value` pair list and `parseCurveOptions()` reads the trailing
+    options, matching the manual (p. 133):
+    `TBP or DATA= pct, value / pct, value / ..., D1160 {TEMP= K or C or R or F,
+    STREAM= sid}, {PRESSURE(MMHG)= 760.0}`.
+  - `LIST_KEYWORDS` also covers `D86`, `D1160`, `D2887`, `D86C`, `SIMDIST`,
+    `ASTM`, `LIGHTEND`, `SPGR` and `WATSONK`. They are ordinary identifiers to
+    the lexer, so they are matched by text.
+  - **`D86`/`D2887` were read as a stream name.** `parseStreamStatement()`
+    consumed the keyword as the stream name and then failed. The leading
+    identifier is now checked against `LIST_KEYWORDS` first.
+  - **`DATA` was not a parameter keyword**, so `TBP STRM=S1, DATA= ...` stopped
+    at the entry name.
+  - **`STREAM=`, `PRESSURE(MMHG)` and `TEMPERATURE` were rejected.** `STREAM`,
+    `PRESSURE` and `TEMPERATURE` are lexer keywords, so `parseParameter()` and
+    `canStartParameter()` now accept them.
+  - **`PRESSURE(MMHG)=760` was eaten as a list element.** `isListStart()` now
+    skips a parenthesised qualifier before deciding.
+  - **`LIGHTEND`** keeps its own shape: `COMPOSITION(M or WT or LV or GV)=
+    i, value / ..., {RATE/FRACTION/PERCENT/MATCH/NOMATCH}, {STREAM= sid,
+    NORMALIZE}`. `COMPOSITION` is in `LIST_ENTRY_NAMES` alongside `DATA`.
+  - **`SPGR`** follows the gravity form (manual pp. 128, 135):
+    `API or AVERAGE= value, {STREAM= sid}, SPGR or {DATA= pct, value / ...}
+    WATSONK`. `AVERAGE` is required and `DATA` is optional, so a bare `SPGR`
+    with no data contributes nothing.
+  - **`ASSAY` on the owning `PROPERTY` statement sets the curve basis**:
+    `LV` by default, `WT` when `ASSAY=WT` is written, and forced to `WT` for
+    `D2887` (manual p. 132).
+  - Stream metadata gains `boilingCurve {type, basis, points, temperatureUnit,
+    pressure}` and `gravity {type, average, stream, points}`. Hover renders the
+    curve as a `% distilled` / `Boiling point` table truncated to 12 points and
+    summarises gravity as `avg 0.847` / `n-point curve` / `from SRC`.
+  - **`MW`** carries a molecular-weight curve (manual p. 136):
+    `MW DATA= pct, value / ..., {AVERAGE= value, STREAM= sid}`. `DATA` is
+    required when the statement is used; `AVERAGE` and `STREAM` are optional.
+  - **`API` and `WATSONK`** join `SPGR` as gravity statements.
+  - **Keyword docs added for `MW`, `API`, `WATSONK`, `STRM`, `REFSTREAM` and
+    `REFS`.** `STRM` is the four-character abbreviation of `STREAM` (manual
+    p. 26: "most keywords may be abbreviated to the first four characters"),
+    and `REFSTREAM`/`REFS` is the reference-stream entry (manual p. 147) whose
+    source stream supplies missing data — `COMPOSITION`, `PHASE` and
+    `LFRACTION` may not be given on a target stream.
+  - **`READ` and `TITLE` documented** (manual pp. 34-35, 50, 53). `READ`
+    inserts sections of a remote data file at the statement location; when the
+    extension is omitted it defaults to the input file extension (`.DAT`) and
+    when the prefix is omitted the input file prefix is assumed. `TITLE` is
+    always the first statement of an input file.
+  - **`READ` is now resolved, not just documented** (`server/src/readStatement.ts`).
+    `resolveReadName()` implements the three file-name rules and the
+    self-reference rule; `findReadReferences()` locates each statement and the
+    exact range of its file name. The manual's worked example for an input file
+    named `C1.DAT` reproduces exactly:
+    `READ SOUR` → `SOUR.DAT`, `READ .THR` → `C1.THR`,
+    `READ SOUR.THR` → `SOUR.THR`, `READ C1.DAT` → self-reference error.
+  - `onDocumentLinks` makes the file name clickable and resolves it relative to
+    the deck; the `self-referencing-read` diagnostic reports a file that reads
+    itself. `Validator` gained a `documentUri` constructor argument so it can
+    compare against the input file name.
+  - Tests: `server/src/test/readStatement.test.ts` (16 cases).
+  - **`OUTPUT` and `FORMAT` documented** (manual pp. 160-162, 177-178). Up to
+    20 `OUTPUT` reports, each with a required `FORMAT=` entry and an optional
+    `STREAMS=` list; up to 10 user-defined `FORMAT` statements, which produce
+    no output on their own.
+  - U400: streams with a curve 0 → 2, with gravity 0 → 2, with an MW curve
+    0 → 1. Diagnostics unchanged at 24.
+  - Tests: 5 new cases in `streamProperties.test.ts` (MW curve, AVERAGE kept
+    out of the data list, MW AVERAGE alone, API gravity).
+
 - U400 final state: 20 diagnostics, all traceable to one real typo.
   - `PRODOCT` (line 669) should be `PRODUCT`. It causes 5 of the 20:
     `unknown-statement`, `missing-required-parameter`, `unit-without-product`,

@@ -30,7 +30,8 @@ import {
     FoldingRange,
     SelectionRange,
     InlayHint,
-    SignatureHelp
+    SignatureHelp,
+    DocumentLink
 } from 'vscode-languageserver/node';
 
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -60,6 +61,7 @@ import { formatDocument } from './formatter';
 import { buildCodeLenses } from './codeLensProvider';
 import { getFoldingRanges } from './foldingProvider';
 import { getSelectionRanges } from './selectionRangeProvider';
+import { findReadReferences, resolveReadName } from './readStatement';
 import { getInlayHints } from './inlayHintProvider';
 import { getSignatureHelp } from './signatureHelpProvider';
 
@@ -239,7 +241,7 @@ function validateDocument(document: TextDocument): void {
             reportUnconsumedProducts: validationConfig.checkUnconsumedProducts,
             reportMissingSources: validationConfig.checkMissingSources,
             reportRecycles: validationConfig.checkRecycles
-        });
+        }, document.uri);
         const semanticDiags = validator.toDiagnostics();
         diagnostics.push(...(semanticDiags as any));
         
@@ -990,6 +992,34 @@ connection.onSignatureHelp((params): SignatureHelp | null => {
     const lines = document.getText().split(/\r?\n/);
     const line = lines[params.position.line] ?? '';
     return getSignatureHelp(line, params.position.character);
+});
+
+// Document links: a READ statement names a remote file that is inserted at the
+// statement location (manual pp. 34-35)
+connection.onDocumentLinks((params): DocumentLink[] => {
+    const document = documents.get(params.textDocument.uri);
+    if (!document) return [];
+
+    const inputName = document.uri.split('/').pop() || '';
+    const links: DocumentLink[] = [];
+
+    for (const reference of findReadReferences(document.getText())) {
+        const resolved = resolveReadName(reference.written, inputName);
+        if (resolved.selfReference) continue;
+
+        const target = document.uri.replace(/[^/]*$/, resolved.resolved);
+        links.push({
+            range: {
+                start: { line: reference.line, character: reference.startCharacter },
+                end: { line: reference.line, character: reference.endCharacter }
+            },
+            target,
+            tooltip: `READ ${reference.written} → ${resolved.resolved}`
+        });
+    }
+
+    debugLog(`🔗 Document links: ${links.length}`);
+    return links;
 });
 
 // Make the document manager listen on the connection

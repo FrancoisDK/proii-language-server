@@ -5,7 +5,7 @@
 #>
 
 param(
-    [string]$Version = "1.0.4",
+    [string]$Version = "1.0.5",
     [string]$OutDir  = $PSScriptRoot
 )
 
