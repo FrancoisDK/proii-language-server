@@ -315,6 +315,27 @@ COLUMN UID=C1
         expect(unit.productStreams.map((p: any) => p.streamName.name)).toEqual(['D', 'B']);
     });
 
+    it('records CONREACTOR as the producer of its product streams', () => {
+        const source = `STREAM DATA
+NAME F1, Feed
+UNIT OPERATIONS
+CONREACTOR UID=R1
+  FEED F1
+  RXCALC MODEL=METHANATION
+  REACTION METHANATION
+  CONVERSION 0.8, 0, 0
+  PRODUCT M=P1
+MIXER UID=M1
+  FEED P1
+  PRODUCT M=P2`;
+        const ast = new Parser(new Lexer(source).tokenize()).parse();
+        const table = new SymbolTable();
+        table.build(ast, source);
+        expect(table.getUnit('R1')?.metadata?.unitType).toBe('CONREACTOR');
+        expect(table.getDefinitionLocations(table.getStream('P1')!)).toMatchObject([{ line: 9 }]);
+        expect(validate(source).map(d => d.code)).not.toContain('unknown-unit-operation');
+    });
+
     it('keeps the unit block open across PARAMETER, PSPEC and TSIZE', () => {
         const unit = unitOf(`
 UNIT OPERATIONS

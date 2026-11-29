@@ -78,14 +78,14 @@ const PRODUCT_STATEMENT_KEYWORDS = new Set([
 const UNIT_SUB_STATEMENT_KEYWORDS = new Set([
     'PARAMETER', 'OPER', 'OPERATION', 'SPEC', 'VARY', 'CPARAM', 'CONSTR',
     'DEFINE', 'METHOD', 'SET', 'RXCALC', 'RXSTOIC', 'RXSET', 'REACTION',
-    'BASE', 'COMPONENT', 'EQUILIBRIUM', 'APPROACH', 'FRACTION', 'ENTRAINMENT',
+    'BASE', 'COMPONENT', 'CONVERSION', 'EQUILIBRIUM', 'APPROACH', 'FRACTION', 'ENTRAINMENT',
     'ENTPROD', 'PERCENT', 'HOTVOL', 'WET', 'DRY', 'ERATE', 'TOLERANCE',
     'TMAX', 'TMIN', 'PRINT', 'PATH', 'SOLVE', 'CONTINUE', 'STOP', 'ITER',
     'IPRINT', 'NOPRINT', 'MEASUREMENT', 'ACTION', 'RETURNUNIT', 'ESTIMATE',
     'EVALUATE', 'CALCULATE', 'CALC', 'STRM', 'COMP', 'PROP', 'DATA', 'TBP',
     'ASSAY', 'CUTPOINTS', 'BLEND', 'BANK', 'LIBID', 'SEQUENCE', 'UTILITY',
     'TPSPEC', 'PSPEC', 'AREA', 'U', 'UA', 'LMTD', 'EFF', 'EFFICIENCY',
-    'HEAD', 'RPM', 'WORK', 'DELTA-T', 'DPCALC', 'PTOP', 'DPCOLUMN',
+    'HEAD', 'RPM', 'WORK', 'DELTA-T', 'DPCALC', 'PTOP', 'DPCOL', 'DPCOLUMN',
     'CAPACITY', 'SIZE', 'HEIGHT', 'PACKING', 'STAGE', 'STAGES', 'TRAY',
     'TRAYS', 'SECTION', 'NORM', 'NORMALIZE', 'PETRO', 'TRANSPORT', 'FLPO',
     'CETA', 'DEFAULT', 'SYSTEM', 'SIMPLE', 'TEST', 'KETTLE', 'THERMOSIPHON',
@@ -113,7 +113,7 @@ const UNIT_SUB_STATEMENT_KEYWORDS = new Set([
     'TNOTSEPARATE', 'SUPERCEDE', 'CESTIMATE', 'LIQU', 'VAPO', 'LFEST',
     'VFEST', 'RTEST', 'CEST', 'POINTS', 'SRXSTR', 'SMR', 'SWR', 'SHIFT',
     'SPASS', 'TPASS', 'SGVR', 'EQUR', 'DEWWATER', 'RESULT', 'CONFIGURE',
-    'TSIZE', 'CONSTANT', 'CEFF', 'ISOT', 'ADIA', 'ISO', 'ISEN', 'BUBL',
+    'TSIZE', 'CONSTANT', 'TEFF', 'CEFF', 'EFACTOR', 'ISOT', 'ADIA', 'ISO', 'ISEN', 'BUBL',
     'DEW', 'TEMP', 'TEMPERATURE', 'PRES', 'PRESSURE', 'RATE', 'DUTY', 'DP',
     'DELP', 'DT', 'DTBB', 'DTAD', 'FACTOR', 'PHASE', 'TYPE', 'MODEL',
     'NSTAGE', 'COND', 'CONDENSER', 'REB', 'REBOILER', 'REFLUX', 'HOT',
@@ -233,9 +233,10 @@ export class Parser {
                     this.advanceLine();
                 }
             }
-        } else if (this.check(TokenType.UNIT_OPERATIONS)) {
+        } else if (this.isUnitOperationsHeader()) {
             sectionType = 'UNIT_OPERATIONS';
             this.advance(); // UNIT
+            this.advance(); // OPERATIONS
             this.consumeNewlines();
 
             while (!this.isAtEnd() && !this.isNextSection()) {
@@ -1452,14 +1453,13 @@ export class Parser {
             return null;
         }
 
-        const streamNameValue = this.current().value;
-        this.advance();
-
+        const token = this.advance();
         const streamName: IdentifierNode = {
             type: 'Identifier',
-            name: streamNameValue.toUpperCase(),
-            startLine,
-            endLine: this.getCurrentLine()
+            name: token.value.toUpperCase(),
+            startLine: token.line,
+            endLine: token.line,
+            column: token.column
         };
 
         return {
@@ -1822,6 +1822,7 @@ export class Parser {
                type === TokenType.SPLITTER ||
                type === TokenType.VALVE ||
                type === TokenType.REACTOR ||
+               type === TokenType.CONREACTOR ||
                type === TokenType.EQUIREACTOR ||
                type === TokenType.CALCULATOR ||
                type === TokenType.STCALC ||
@@ -1863,22 +1864,22 @@ export class Parser {
     }
 
     private isNextSection(): boolean {
-        // Section headers start at column 1 (no leading whitespace). An
-        // indented `PRINT` is a unit-operation sub-statement, not a section:
-        //     PRINT       INPUT=COMPONENT,STRM=NONE   ← section header
-        //         PRINT     PROPTABLE=PART            ← sub-statement
-        if (!this.isAtColumnZero()) return false;
+        if (this.isUnitOperationsHeader()) return true;
+        // Indented PRINT is a unit-operation sub-statement, not a section.
+        if (this.isAtEnd() || this.current().column !== 1) return false;
 
         return (this.check(TokenType.COMPONENT) && this.checkNext(TokenType.DATA)) ||
                (this.check(TokenType.STREAM) && this.checkNext(TokenType.DATA)) ||
                (this.check(TokenType.THERMODYNAMIC) && this.checkNext(TokenType.DATA)) ||
-               this.check(TokenType.UNIT_OPERATIONS) ||
                this.check(TokenType.PRINT);
     }
 
-    /** True when the current token starts at column 1 (no leading whitespace). */
-    private isAtColumnZero(): boolean {
-        if (this.isAtEnd()) return false;
-        return this.current().column === 1;
+    private isUnitOperationsHeader(): boolean {
+        if (!this.check(TokenType.UNIT_OPERATIONS)) return false;
+        const token = this.current();
+        const next = this.peek();
+        const previous = this.tokens[this.position - 1];
+        return (!previous || previous.line !== token.line) &&
+            next?.line === token.line && next.value.toUpperCase() === 'OPERATIONS';
     }
 }

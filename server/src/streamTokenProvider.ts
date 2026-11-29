@@ -22,8 +22,8 @@ const PROII_KEYWORDS = new Set([
     'DEFINE', 'CASE', 'REAL', 'INTEGER', 'CALL', 'PRINT', 'OPERATION',
     'METHOD', 'TYPE', 'FEED', 'FROM', 'TO', 'VAPOR', 'LIQUID', 'BOTTOMS',
     'DISTILLATE', 'PRODUCT', 'FLASH', 'PUMP', 'MIXER', 'SPLITTER', 'COLUMN',
-    'COMPRESSOR', 'VALVE', 'CONTROLLER', 'CALCULATOR', 'STCALC', 'EQUREACTOR', 'EQUIREACTOR',
-    'NSTG', 'RATE', 'FRAC', 'DUTY', 'DELT', 'SPEC', 'VARY', 'MAXR', 'MINR',
+    'COMPRESSOR', 'VALVE', 'CONTROLLER', 'CALCULATOR', 'STCALC', 'EQUREACTOR', 'EQUIREACTOR', 'CONREACTOR',
+    'NSTG', 'RATE', 'FRAC', 'TEFF', 'CEFF', 'EFACTOR', 'DPCOL', 'DPCOLUMN', 'DUTY', 'DELT', 'SPEC', 'VARY', 'MAXR', 'MINR',
     'COND', 'REB', 'SIDE', 'REAC', 'CONV', 'SELE', 'METH', 'COOL', 'HEAT',
     'FPROD', 'FOVHD', 'ROVHD', 'FBTMS', 'RBTMS', 'XOVHD', 'XBTMS',
     'RPROD', 'XPROD', 'DT', 'DTBB', 'DTAD', 'DP', 'FACTOR',
@@ -81,7 +81,7 @@ function isStreamContext(line: string, pos: number, wordLen: number): boolean {
     if (after.match(/^\s*[,;]/) || before.match(/[,]\s*$/)) return true;
 
     // Unit operation lines — positional context
-    if (trimmed.match(/^(MIXER|SPLITTER|FLASH|PUMP|VALVE|COMPRESSOR|COLUMN|CALCULATOR|STCALC|EQUREACTOR|EQUIREACTOR|HX|HCURVE|CONTROLLER|OPTIMIZER|REACTOR)\b/)) return true;
+    if (trimmed.match(/^(MIXER|SPLITTER|FLASH|PUMP|VALVE|COMPRESSOR|COLUMN|CALCULATOR|STCALC|EQUREACTOR|EQUIREACTOR|CONREACTOR|HX|HCURVE|CONTROLLER|OPTIMIZER|REACTOR)\b/)) return true;
 
     // General: accept unless in a clearly non-stream context
     if (!before.match(/\b(SELECT|CONFIG|CONFIGURE|CALL|OPERATION|SMR|SGVR|DEFINE|CASE|PRINT)\s*$/)) return true;

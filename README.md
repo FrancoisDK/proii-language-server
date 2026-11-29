@@ -43,7 +43,7 @@ missing `NAME` entry for `FPOU`; the real fix is one character.
 
 ### Hover documentation
 
-Hover any keyword to see what PRO/II expects.
+Hover a keyword to see what PRO/II expects. For column hydraulics, `TSIZE` and `TRATE` hovers explain section ranges, tray types (including `VALVE` as a tray type), passes, spacing, and `DPCALC`. Column `PRINT PROPTABLES=` (also `PROPTABLE=`) hovers explain `BRIEF`, `PART`, and `ALL`. Tray efficiency hovers cover `TEFF`, `CEFF`, and `EFACTOR`; `DPCOL` documents the separate column pressure drop. `OPER` (or `OPERATION`) describes unit-specific operating conditions, including heat exchanger `HTEMP`. Heat exchanger hovers also distinguish the overall coefficient `U` from effective `AREA`, explain how `XOPTION=STOP` handles temperature crossover, and distinguish `COUNTER`/`COUNTERCURRENT` from `COCURRENT`. `CONFIG` hover also explains pass defaults for `TPASS` and `SPASS` and why they cannot be combined with `FT`. `CONREACTOR` provides conversion reactor documentation and is recognized as a unit in stream navigation.
 
 - **Unit operations** — description, operating types, required and optional
   parameters, worked example, engineering notes (FLASH, COLUMN, HX, PUMP,
@@ -61,7 +61,7 @@ Hover any keyword to see what PRO/II expects.
 
 ### Navigation
 
-- **Go-to-Definition** — jump to where a stream, unit or component is declared
+- **Go-to-Definition / Peek Definition** — show every producing statement for a stream in `UNIT OPERATIONS`, including outlets such as `BTMS`, even from a continued `FEED` list. The stream declaration is only a fallback when no producer is found. Unit IDs and components still go to their declarations.
 - **Find All References** — every use of a symbol
 - **Document Highlight** — all occurrences of the symbol under the cursor
 - **Rename** — rename streams, units and components across the document

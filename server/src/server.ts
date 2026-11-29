@@ -52,7 +52,7 @@ import {
 } from './completionProvider';
 import { SymbolTable, SymbolKind as ProIISymbolKind } from './symbolTable';
 import { provideHover as provideSymbolHover } from './symbolHoverProvider';
-import { getRichKeywordHover } from './keywordHoverProvider';
+import { getRichKeywordHover, getTraySizingHover, getColumnReportHover } from './keywordHoverProvider';
 import { getPhaseSelectorHover } from './phaseHoverProvider';
 import { getColumnDiagnostics, getColumnCodeActions } from './columnLimiterProvider';
 import { buildStreamSemanticTokens, SEMANTIC_TOKEN_TYPES, SEMANTIC_TOKEN_MODIFIERS } from './streamTokenProvider';
@@ -346,8 +346,16 @@ function resolveSymbolAt(
     let symbol = undefined;
     if (isUnitUid) {
         symbol = symbolTable.getUnit(word);
-    } else if (isStreamContext) {
-        symbol = symbolTable.getStream(word);
+    } else {
+        const stream = symbolTable.getStream(word);
+        if (isStreamContext || stream?.references.some(ref =>
+            (ref.context === 'feed' || ref.context === 'product') &&
+            ref.line === position.line + 1 && ref.column !== undefined &&
+            position.character >= ref.column - 1 &&
+            position.character <= ref.column - 1 + word.length
+        )) {
+            symbol = stream;
+        }
     }
 
     if (!symbol) {
@@ -398,6 +406,10 @@ connection.onHover((params): Hover | null => {
     
     debugLog(`🔍 Hover on word: "${word}" at line ${line}`);
     
+    const contextualHover = getTraySizingHover(lines, params.position.line, start, word) ??
+        getColumnReportHover(lines, params.position.line, start, word);
+    if (contextualHover) return contextualHover;
+
     // Phase selectors (M=, V=, L=) inside PRODUCT/PROD specifications
     const phaseHover = getPhaseSelectorHover(lines, params.position.line, word, start);
     if (phaseHover) {
@@ -483,32 +495,29 @@ connection.onHover((params): Hover | null => {
 
 // ─── Phase 4: Navigation ───────────────────────────────────────────────────
 
-// Go-to-Definition: jump to where a stream / unit / component is declared
-connection.onDefinition((params): Location | null => {
+// Go-to-Definition: jump to stream producers or to the symbol declaration
+connection.onDefinition((params): Location[] | null => {
     const document = documents.get(params.textDocument.uri);
     if (!document) return null;
 
     const symbolTable = documentSymbolTables.get(params.textDocument.uri);
     if (!symbolTable) return null;
 
-    const word = getWordAtPosition(document, params.position);
-    if (!word) return null;
-
     const resolved = resolveSymbolAt(document, symbolTable, params.position);
     if (!resolved || !resolved.symbol) return null;
     const symbol = resolved.symbol;
 
-    const line0 = symbol.definedAt.line - 1; // AST is 1-based → LSP is 0-based
-    const col0 = symbol.definedAt.column !== undefined
-        ? symbol.definedAt.column - 1
-        : makeWordRange(document, line0, symbol.name).start.character;
+    return symbolTable.getDefinitionLocations(symbol).map(definition => {
+        const line0 = definition.line - 1;
+        const col0 = definition.column !== undefined
+            ? definition.column - 1
+            : makeWordRange(document, line0, symbol.name).start.character;
 
-    debugLog(`📍 Go-to-definition: ${symbol.name} → line ${line0 + 1}`);
-
-    return Location.create(
-        params.textDocument.uri,
-        Range.create(line0, col0, line0, col0 + symbol.name.length)
-    );
+        return Location.create(
+            params.textDocument.uri,
+            Range.create(line0, col0, line0, col0 + symbol.name.length)
+        );
+    });
 });
 
 // Find References: all lines where a stream / unit is used

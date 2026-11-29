@@ -14,7 +14,7 @@
 
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { TextEdit, Range } from 'vscode-languageserver/node';
-import { UNIT_OPERATIONS } from './data/unitOperations';
+import { isUnitStart } from './statementScanner';
 
 export interface FormatOptions {
     tabSize: number;
@@ -34,12 +34,9 @@ export const DEFAULT_FORMAT_OPTIONS: FormatOptions = {
     alignComments: true
 };
 
-const UNIT_KEYWORDS: Set<string> = new Set(
-    Object.keys(UNIT_OPERATIONS).map(k => k.toUpperCase())
-);
-
-/** Section headers are never re-indented. */
-const SECTION_HEADER = /^\s*(COMPONENT|STREAM|THERMODYNAMIC)\s+DATA\b|^\s*(UNIT\s+OPERATIONS|PRINT|END)\b/i;
+/** Section headers are never re-indented. Indented PRINT is a sub-statement. */
+const UNIT_SECTION_HEADER = /^\s*UNIT\s+OPERATIONS\b/i;
+const OTHER_SECTION_HEADER = /^\s*(COMPONENT|STREAM|THERMODYNAMIC)\s+DATA\b|^PRINT\b|^\s*END\b/i;
 
 /** A line that only holds a comment. */
 const COMMENT_ONLY = /^\s*(\$|%|\/\*)/;
@@ -82,7 +79,7 @@ function padTo(text: string, column: number): string {
 function formatLine(line: string, options: FormatOptions): string | null {
     if (!line.trim()) return null;
     if (COMMENT_ONLY.test(line)) return null;
-    if (SECTION_HEADER.test(line)) return null;
+    if (UNIT_SECTION_HEADER.test(line) || OTHER_SECTION_HEADER.test(line)) return null;
     if (CONTINUATION_START.test(line)) return null;
 
     const { code, comment } = splitComment(line);
@@ -95,9 +92,7 @@ function formatLine(line: string, options: FormatOptions): string | null {
 
     const keyword = match[1];
     const rest = match[2].trim();
-    const upper = keyword.toUpperCase();
-
-    const isUnit = UNIT_KEYWORDS.has(upper);
+    const isUnit = isUnitStart(trimmed);
     const indent = isUnit ? options.unitStartColumn : options.parameterStartColumn;
 
     // `KEYWORD=value` written without a space keeps the `=` attached to the
@@ -162,10 +157,9 @@ export function formatDocument(
 
         // Track the UNIT OPERATIONS section — column alignment only applies
         // there, matching the `alignColumnsOnSave` setting.
-        if (/^\s*UNIT\s+OPERATIONS\b/i.test(detabbed)) {
+        if (UNIT_SECTION_HEADER.test(detabbed)) {
             inUnitOperations = true;
-        } else if (/^\s*(COMPONENT|STREAM|THERMODYNAMIC)\s+DATA\b/i.test(detabbed) ||
-                   /^\s*(PRINT|END)\b/i.test(detabbed)) {
+        } else if (OTHER_SECTION_HEADER.test(detabbed)) {
             inUnitOperations = false;
         }
 

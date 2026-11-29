@@ -12,7 +12,23 @@ export interface ParameterData {
     note?: string;
 }
 
+const EXCHANGER_PASS_RULES = 'If neither pass count is specified, or if the exchanger is co-current, the defaults are `TPASS=2` and `SPASS=1`. If only `SPASS` is given, `TPASS` is set to twice `SPASS`. If only `TPASS` is given, `SPASS` is set to half `TPASS` (or to 1 when `TPASS=1`). Except for `TPASS=SPASS=1`, if `TPASS` is not twice `SPASS`, PRO/II resets `TPASS` to twice `SPASS` and issues a warning.';
+const EXCHANGER_FT_RULE = 'Use `FT` as an alternative to pass counts. Do not enter it with either `TPASS` or `SPASS`.';
+
 export const PARAMETERS: { [key: string]: ParameterData } = {
+    'OPER': {
+        description: 'Unit operating conditions (short form of OPERATION)',
+        units: [],
+        related: ['PRES', 'TEMP', 'EFF', 'DP', 'HTEMP'],
+        tip: 'Available settings depend on the unit. Examples: `OPER EFF=70, PRES=62.0` for a pump or `OPER HTEMP(C)=150` for a heat exchanger. `DP` specifies pressure drop, not outlet pressure.'
+    },
+
+    'HTEMP': {
+        description: 'Hot-side outlet temperature of a heat exchanger',
+        units: ['C (Celsius)', 'F (Fahrenheit)', 'K (Kelvin)', 'R (Rankine)'],
+        tip: 'Specify in `OPER` or `OPERATION`, for example `OPER HTEMP(C)=150`.'
+    },
+
     'TEMP': {
         description: 'Temperature specification',
         units: ['C (Celsius)', 'F (Fahrenheit)', 'K (Kelvin)', 'R (Rankine)'],
@@ -27,6 +43,32 @@ export const PARAMETERS: { [key: string]: ParameterData } = {
         typical_range: '≈100 kPa (1 bar) is common; processes often 0.1 to 100 bar equivalent',
         related: ['DELP', 'VFRAC'],
         tip: 'Default units: SI -> kPa; Metric -> kg/cm2; English -> psia (absolute values). PRO/II treats pressure qualifiers as absolute when PSIA/ABS used; otherwise gauge may be assumed in some contexts. Use explicit units to avoid ambiguity.'
+    },
+
+    'TEFF': {
+        description: 'Tray efficiency for all components',
+        units: ['Dimensionless fraction'],
+        tip: 'Use `TEFF(VAPORIZATION) trayno, value / ...` to assign an efficiency to each listed tray.'
+    },
+
+    'CEFF': {
+        description: 'Component-specific tray efficiency',
+        units: ['Dimensionless fraction'],
+        tip: 'Use `CEFF(VAPORIZATION) trayno, i, value / ...` to set the fractional efficiency of component `i` on a tray.',
+        note: 'For each component, PRO/II interpolates efficiencies between specified trays. Trays outside the specified range and components with no entries use 1.0. Condensers and reboilers always use 1.0.'
+    },
+
+    'EFACTOR': {
+        description: 'Tray efficiency factor',
+        units: ['Dimensionless factor'],
+        related: ['TEFF', 'CEFF'],
+        tip: 'Specify as `EFACTOR value`, for example `EFACTOR 0.925`.'
+    },
+
+    'DPCOL': {
+        description: 'Total column pressure drop (abbreviation of DPCOLUMN)',
+        units: ['Pressure units'],
+        tip: 'Specify in `PSPEC`, for example `PSPEC DPCOL(BAR)=0.03`. This is a pressure drop, not a tray efficiency factor.'
     },
 
     'DUTY': {
@@ -184,12 +226,38 @@ export const PARAMETERS: { [key: string]: ParameterData } = {
         tip: 'UA = U × A where U = overall heat transfer coefficient, A = area. Duty = UA × LMTD.'
     },
 
+    'U': {
+        description: 'Overall heat transfer coefficient',
+        units: ['Power per unit area per degree of temperature difference (e.g. W/(m²·K))'],
+        related: ['AREA', 'UA'],
+        tip: 'Use `U` to supply the coefficient for any two-sided heat exchanger. `AREA` specifies the effective heat transfer area separately.'
+    },
+
     'AREA': {
-        description: 'Heat transfer area for heat exchanger',
+        description: 'Effective heat transfer area of the exchanger',
         units: ['M2 (square meter)', 'FT2 (square feet)'],
-        typical_range: '10 to 1000 m² typical',
-        related: ['UA', 'DUTY', 'LMTD'],
-        tip: 'Larger area = more heat transfer capacity. Duty = U × Area × LMTD.'
+        related: ['U', 'UA', 'DUTY', 'LMTD'],
+        tip: 'Use `AREA` in any two-sided heat exchanger to specify its effective heat transfer surface. It is separate from the overall coefficient `U`.'
+    },
+
+    'COUNTERCURRENT': {
+        description: 'Counter-current flow (default for two-sided heat exchangers)',
+        units: [],
+        related: ['COCURRENT'],
+        tip: 'Use `CONFIG COUNTERCURRENT` or `CONFIG COUNTER` to run the hot and cold streams in opposite directions.'
+    },
+
+    'COCURRENT': {
+        description: 'Co-current flow',
+        units: [],
+        related: ['COUNTERCURRENT'],
+        tip: 'Use `CONFIG COCURRENT` to run the hot and cold streams in the same direction through the exchanger.'
+    },
+
+    'XOPTION': {
+        description: 'Unit-specific stop option',
+        units: [],
+        tip: 'For a heat exchanger, set `XOPTION=STOP` to mark the unit **Not Solved** if a temperature crossover is detected.'
     },
 
     'VOL': {
@@ -495,15 +563,32 @@ export const PARAMETERS: { [key: string]: ParameterData } = {
         units: ['Keyword / Model selection'],
         tip: 'Used to indicate the water-gas shift reaction model (often alongside METHANATION). Appears as REACTION SHIFT or RXCALC MODEL=SHIFT; built-in stoichiometry and equilibrium data are used.'
     },
+    'CONFIG': {
+        description: 'Heat exchanger flow configuration (short form of CONFIGURATION)',
+        units: [],
+        related: ['COUNTERCURRENT', 'COCURRENT', 'TPASS', 'SPASS', 'FT'],
+        tip: 'Select the flow direction and specify either pass counts or a direct LMTD correction factor. Examples: `CONFIG COUNTERCURRENT, TPASS=2, SPASS=1` or `CONFIG COUNTERCURRENT, FT=0.9`.',
+        note: EXCHANGER_FT_RULE
+    },
+    'FT': {
+        description: 'Log mean temperature difference (LMTD) correction factor for a two-sided heat exchanger',
+        units: ['Dimensionless factor'],
+        related: ['CONFIG', 'TPASS', 'SPASS'],
+        tip: EXCHANGER_FT_RULE
+    },
     'SPASS': {
-        description: 'Number of shell passes for shell-and-tube heat exchangers or condenser/reboiler configuration',
+        description: 'Number of shell passes',
         units: ['Integer (number of shell passes)'],
-        tip: 'Defines the number of shell passes. When only SPASS is given, TPASS is set to twice SPASS for LMTD correction; default when omitted is TPASS=2 and SPASS=1.'
+        related: ['TPASS', 'FT'],
+        tip: EXCHANGER_PASS_RULES,
+        note: EXCHANGER_FT_RULE
     },
     'TPASS': {
-        description: 'Number of tube passes for shell-and-tube heat exchangers',
+        description: 'Number of tube passes',
         units: ['Integer (number of tube passes)'],
-        tip: 'Defines number of tube passes. Default is TPASS=2 when omitted. If only TPASS is given, SPASS is set to half TPASS (or 1 if TPASS=1); TPASS is reset to twice SPASS if not in expected relation and a warning is issued.'
+        related: ['SPASS', 'FT'],
+        tip: EXCHANGER_PASS_RULES,
+        note: EXCHANGER_FT_RULE
     }
     ,
     'HOTVOL': {
@@ -595,3 +680,7 @@ export const PARAMETERS: { [key: string]: ParameterData } = {
         tip: 'Use SEQUENCE to enumerate stream identifiers used in SEQUENCE or setup sections; helpful for referencing streams by index in calculators or array-style references.'
     }
 };
+
+PARAMETERS.OPERATION = PARAMETERS.OPER;
+PARAMETERS.COUNTER = PARAMETERS.COUNTERCURRENT;
+PARAMETERS.CONFIGURATION = PARAMETERS.CONFIG;

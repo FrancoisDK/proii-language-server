@@ -50,6 +50,23 @@ describe('Document formatter', () => {
         expect(out).toContain('    PRODUCT   V=V1, L=L1');
     });
 
+    it('aligns unit sub-statements and keeps formatting after an indented PRINT', () => {
+        const source = [
+            ' UNIT OPERATIONS', 'FLASH UID=F1', 'FEED A', 'PROD M=B',
+            '  ISOT TEMP=190', '  ADIA', '  ADIAB DP=0',
+            '  SPEC STRM=B &', '             VALUE=1', '    PRINT PROPTABLE=PART',
+            'FLASH UID=F2', '  METHOD SET=SRK', 'PRINT INPUT=COMPONENT', 'FORMAT IDNO=GEN', 'END'
+        ].join('\n');
+        const expected = [
+            ' UNIT OPERATIONS', '  FLASH       UID=F1', '    FEED      A', '    PROD      M=B',
+            '    ISOT      TEMP=190', '    ADIA', '    ADIAB     DP=0',
+            '    SPEC      STRM=B &', '             VALUE=1', '    PRINT     PROPTABLE=PART',
+            '  FLASH       UID=F2', '    METHOD    SET=SRK', 'PRINT INPUT=COMPONENT', 'FORMAT IDNO=GEN', 'END'
+        ].join('\n');
+        expect(apply(source)).toBe(expected);
+        expect(apply(expected)).toBe(expected);
+    });
+
     it('leaves KEYWORD=value compact', () => {
         const out = apply(MESSY);
         expect(out).toContain('    TEMP=100, PRES=50');

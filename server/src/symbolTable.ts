@@ -502,8 +502,9 @@ export class SymbolTable {
                     }
                     this.addStreamReference(
                         feed.streamName.name,
-                        feed.startLine,
-                        'feed'
+                        feed.streamName.startLine,
+                        'feed',
+                        feed.streamName.column
                     );
                 }
                 
@@ -514,8 +515,9 @@ export class SymbolTable {
                     }
                     this.addStreamReference(
                         prod.streamName.name,
-                        prod.startLine,
-                        'product'
+                        prod.streamName.startLine,
+                        'product',
+                        prod.streamName.column
                     );
                 }
             }
@@ -768,16 +770,17 @@ export class SymbolTable {
     /**
      * Add a stream reference
      */
-    private addStreamReference(name: string, line: number, context: string): void {
+    private addStreamReference(name: string, line: number, context: string, column?: number): void {
         const upperName = name.toUpperCase();
+        const reference = { line, column: column ?? this.findColumn(line, upperName), context };
 
         if (!this.streamSymbols.has(upperName)) {
             // Stream used but not defined (yet)
             const stream: Symbol = {
                 name: upperName,
                 kind: SymbolKind.STREAM,
-                definedAt: { line, column: this.findColumn(line, upperName) },
-                references: [{ line, column: this.findColumn(line, upperName), context }]
+                definedAt: { line, column: reference.column },
+                references: [reference]
             };
             this.streamSymbols.set(upperName, stream);
             if (!this.symbols.has(upperName)) {
@@ -785,8 +788,20 @@ export class SymbolTable {
             }
         } else {
             const symbol = this.streamSymbols.get(upperName)!;
-            symbol.references.push({ line, column: this.findColumn(line, upperName), context });
+            symbol.references.push(reference);
         }
+    }
+
+    /** Return every producer, falling back to a declaration for unproduced streams. */
+    public getDefinitionLocations(symbol: Symbol): Symbol['definedAt'][] {
+        if (symbol.kind !== SymbolKind.STREAM) return [symbol.definedAt];
+
+        const producers = symbol.references.filter(ref => ref.context === 'product');
+        if (producers.length === 0) {
+            return [symbol.references.find(ref => ref.context === 'definition') ?? symbol.definedAt];
+        }
+
+        return [...new Map(producers.map(ref => [`${ref.line}:${ref.column}`, ref])).values()];
     }
 
     /**

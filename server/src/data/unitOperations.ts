@@ -5386,6 +5386,27 @@ Similar to EQUREACTOR. Reactions proceed to thermodynamic equilibrium.
 Use APPROACH FRACTION to model approach to equilibrium (0=none, 1=full).`
     },
 
+    'CONREACTOR': {
+        description: 'Conversion Reactor - Solves material and energy balances using specified fractional conversions (PRO/II Manual §14.2)',
+        types: [
+            'STOIC - User-supplied reaction stoichiometry',
+            'SHIFT - Built-in water-gas shift reaction',
+            'METHANATION - Built-in methanation reaction'
+        ],
+        parameters: {
+            required: ['UID', 'FEED', 'PRODUCT'],
+            optional: ['NAME', 'OPERATION', 'RXCALC', 'RXSTOIC', 'REACTION', 'BASE', 'CONVERSION', 'DEFINE', 'METHOD', 'PRINT']
+        },
+        example: `CONREACTOR UID=R1
+  FEED F1
+  PRODUCT V=P1
+  OPERATION ISOTHERMAL, DTFEED=0.0
+  RXCALC MODEL=SHIFT
+  REACTION SHIFT
+  CONVERSION 0.8, 0.0, 0.0`,
+        notes: 'Use RXSTOIC RXSET= to select a reaction set for the STOIC model only. Use BASE COMPONENT= with STOIC reactions. Keep BASE and CONVERSION immediately after the corresponding REACTION. Operation may be isothermal or adiabatic.'
+    },
+
     'RXCONV': {
         description: 'Conversion Reactor - Reactions with specified conversion',
         parameters: {

@@ -102,6 +102,31 @@ describe('Document highlight / rename symbol resolution', () => {
         expect(occ).toContain(idx + 1);
     });
 
+    it('prefers a producing statement for Peek Definition in an indented unit section', () => {
+        const source = `STREAM DATA
+NAME HPMO       ,WASH WATER  ,HP MIXER    ,OUTLET      /*
+     FRESH      ,FRESH FEED  ,INLET                   /*
+ UNIT OPERATIONS
+MIXER UID=HPMO
+  FEED FRESH
+  PRODUCT M=HPMO
+    PRINT PROPTABLE=PART
+STCALC UID=SECOND
+  BTMS M=HPMO
+FLASH UID=F1
+  FEED FRESH, & $ more feeds
+       HPMO`;
+        const table = buildTable(source);
+        const stream = table.getStream('HPMO')!;
+        expect(stream.references).toContainEqual({ line: 2, column: 6, context: 'definition' });
+        expect(stream.references).toContainEqual({ line: 13, column: 8, context: 'feed' });
+        expect(table.getDefinitionLocations(stream)).toMatchObject([
+            { line: 7, column: 13 }, { line: 10, column: 10 }
+        ]);
+        expect(table.getDefinitionLocations(table.getUnit('HPMO')!)).toMatchObject([{ line: 5, column: 11 }]);
+        expect(table.getDefinitionLocations(table.getStream('FRESH')!)).toMatchObject([{ line: 3 }]);
+    });
+
     it('keeps the unit and stream as distinct symbols', () => {
         const unit = table.getUnit('HPMO');
         const stream = table.getStream('HPMO');

@@ -2,7 +2,7 @@
   "name": "proii-language-server",
   "displayName": "PRO/II Language Server",
   "description": "Language Server Protocol implementation for PRO/II process simulation files with intelligent features",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "publisher": "francois-de-klerk",
   "author": "Francois de Klerk",
   "license": "MIT",

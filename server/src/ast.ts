@@ -152,6 +152,7 @@ export interface NumberNode extends ASTNode {
 export interface IdentifierNode extends ASTNode {
     type: 'Identifier';
     name: string;
+    column?: number; // 1-based source column
 }
 
 /**

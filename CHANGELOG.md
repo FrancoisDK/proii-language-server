@@ -2,6 +2,13 @@
 
 All notable changes to the PRO/II Language Server extension.
 
+## [1.0.6] — 2026-11-29
+
+- Added `CONREACTOR` recognition, highlighting, completion, and hover documentation.
+- Expanded hover help for column hydraulics, tray efficiencies, property reports, and heat exchanger configuration, including `FT`, `TPASS`, and `SPASS`.
+- Fixed alignment past indented `PRINT` statements and kept unit sub-statements aligned with `FEED` and `PROD`.
+- Fixed navigation in decks with an indented `UNIT OPERATIONS` header. Peek Definition now lists all producing outlets for a stream, including from continued feed lists.
+
 ## [1.0.5] — 2026-11-29
 
 ### Added

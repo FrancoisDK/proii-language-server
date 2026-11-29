@@ -118,6 +118,15 @@ export function getUnitOperationSnippets(): CompletionItem[] {
             sortText: '0_REACTOR'
         },
         {
+            label: 'CONREACTOR',
+            kind: CompletionItemKind.Snippet,
+            detail: 'Conversion reactor template',
+            documentation: 'Conversion reactor with specified fractional conversions',
+            insertText: 'CONREACTOR UID=${1:R1}\n\tFEED ${2:F1}\n\tPRODUCT M=${3:P1}\n\tRXCALC MODEL=STOIC\n\tRXSTOIC RXSET=${4:SET1}',
+            insertTextFormat: InsertTextFormat.Snippet,
+            sortText: '0_CONREACTOR'
+        },
+        {
             label: 'EQUIREACTOR',
             kind: CompletionItemKind.Snippet,
             detail: 'Equilibrium reactor template',

@@ -93,8 +93,13 @@ const QUALIFIERS: Record<string, QualifierSpec> = {
             'Composition basis: `M` (molar), `W` (mass), `WT` (weight), `V` (volumetric).'
         ]
     },
+    TEFF: {
+        summary: 'Tray efficiency for all components.',
+        parameters: ['basis'],
+        docs: ['Use `VAPORIZATION` before a list of tray number and efficiency pairs.']
+    },
     CEFF: {
-        summary: 'Column efficiency basis.',
+        summary: 'Component-specific tray efficiency.',
         parameters: ['basis'],
         docs: [
             'Efficiency basis: `VAPORIZATION` (component volatility), `MURPHREE` (tray efficiency), `OVERALL`.'

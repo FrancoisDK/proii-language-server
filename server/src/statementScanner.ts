@@ -13,7 +13,7 @@
  * needs real block extents (folding, selection ranges, required-parameter
  * checks) works from this scanner instead.
  *
- * Section headers are recognised only at column 0. This matters because
+ * Except for UNIT OPERATIONS, section headers are recognised only at column 0. This matters because
  * `PRINT` is both a section header and a unit-operation sub-statement:
  *
  *   PRINT       INPUT=COMPONENT,STRM=NONE      ← section header (column 0)
@@ -116,10 +116,10 @@ export function startsWithContinuation(line: string): boolean {
 /**
  * Detect a section header.
  *
- * Headers must start at column 0; an indented `PRINT` is a unit-operation
- * sub-statement, not a new section.
+ * UNIT OPERATIONS may be indented, but indented PRINT is a sub-statement.
  */
 export function sectionHeaderType(line: string): ScannedSectionType | null {
+    if (/^\s*UNIT\s+OPERATIONS\b/i.test(line)) return 'UNIT_OPERATIONS';
     if (/^\s/.test(line)) return null;
 
     const code = stripComment(line).trim();
@@ -128,7 +128,6 @@ export function sectionHeaderType(line: string): ScannedSectionType | null {
     if (/^COMPONENT\s+DATA\b/i.test(code)) return 'COMPONENT_DATA';
     if (/^STREAM\s+DATA\b/i.test(code)) return 'STREAM_DATA';
     if (/^THERMODYNAMIC\s+DATA\b/i.test(code)) return 'THERMODYNAMIC_DATA';
-    if (/^UNIT\s+OPERATIONS\b/i.test(code)) return 'UNIT_OPERATIONS';
     if (/^PRINT\b/i.test(code)) return 'PRINT';
     if (/^END\b/i.test(code)) return 'END';
     return null;
